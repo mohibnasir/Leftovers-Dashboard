@@ -83,7 +83,7 @@ const SEC=[{k:'boycott',t:'Leftover due to Boycott',w:'Boycotts'},{k:'security',
 const FIELDS={campaign:['campaign','round'],district:['districtname','district'],uc:['unioncouncil','ucname','uc'],status:['status','resolutionstatus','boycottstatus'],
   reason:['leftoverreason','reasonforleftover','leftoverdueto','reasontype','reasoncategory','leftover','reason'],detail:['reasonindetail','boycottreasonindetail','reasondetail','detail'],
   actions:['actionsorefforts','actionsefforts','actions','efforts'],target:['target'],cov:['coverage','covered'],sna:['stillna'],sref:['stillref'],smiss:['stillmissed']};
-let all=[],cur=[],charts={},maps={},geo={},lk={},districtLabels={},GJ=null;
+let all=[],cur=[],charts={},maps={},geo={},lk={},districtLabels={},districtBounds=new Map(),lastMapDistrict=null,GJ=null;
 Chart.register(ChartDataLabels);Chart.defaults.font.family='"Segoe UI",system-ui,sans-serif';Chart.defaults.color='#444';
 
 function mapHeaders(hs){
@@ -152,6 +152,12 @@ function mk(id,type,labels,ds,o={}){
 function render(){
   const C=$('#fc').value,D=$('#fd').value,S=$('#fs').value,R=$('#fr').value;
   cur=all.filter(r=>(!C||r.camp===C)&&(!D||r.dist===D)&&(!S||r.status===S)&&(!R||r.reason===R));
+  if(D!==lastMapDistrict){
+    lastMapDistrict=D;
+    const bounds=D?districtBounds.get(norm(D)):null;
+    if(D&&!bounds)console.error('No map boundary found for district:',D);
+    SEC.forEach(s=>{const m=maps[s.k];if(m)m.fitBounds(bounds||geo[s.k].getBounds(),bounds?{padding:[12,12],maxZoom:10}:undefined)});
+  }
   $('#cnt').textContent=fmt(cur.length)+' of '+fmt(all.length)+' records shown.';
   SEC.forEach(s=>renderSec(s,cur.filter(r=>r.sec===s.k)));
 }
@@ -219,6 +225,8 @@ function lookup(rows){
 const ent=(k,f)=>lk[k]&&lk[k].get(f._dk?f._dk+'|'+f._uk:'*|'+f._uk);
 const sty=k=>f=>{const e=ent(k,f);return e?{fillColor:COL[e.status]||'#999',fillOpacity:.92,color:'#444',weight:.6}:{fillColor:'#fff',fillOpacity:.5,color:'#999',weight:.4}};
 function initMaps(districtBoundaries){
+  districtBounds.clear();
+  districtBoundaries.features.forEach(f=>{const d=norm(pick(f.properties,['district'])),b=L.geoJSON(f).getBounds();if(d&&b.isValid())districtBounds.set(d,b)});
   SEC.forEach((s,i)=>{
     const el=$('#'+s.k+'-map');
     if(!GJ||!districtBoundaries||!districtBoundaries.features){el.innerHTML='<p class="msg">Could not load map boundaries. Check that <b>'+esc(UC_TOPOJSON)+'</b> and <b>'+esc(DISTRICT_GEOJSON)+'</b> are present in the deployed dashboard folder.</p>';return}
