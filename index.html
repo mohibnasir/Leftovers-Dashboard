@@ -92,7 +92,8 @@ const COL={'Resolved':'#2E9E4F','Partially Resolved':'#F28C28','Not Resolved':'#
 const SEV={'Resolved':1,'Partially Resolved':2,'Not Resolved':3};
 const SEC=[{k:'boycott',t:'Leftover due to Boycott',w:'Boycotts'},{k:'security',t:'Leftover due to Security',w:'Security Cases'},{k:'other',t:'Leftover due to Others and HR',w:'Cases'}];
 const FIELDS={campaign:['campaign','round'],district:['districtname','district'],uc:['unioncouncil','ucname','uc'],status:['status','resolutionstatus','boycottstatus'],
-  reason:['leftoverreason','reasonforleftover','leftoverdueto','reasontype','reasoncategory','leftover','reason'],detail:['reasonindetail','boycottreasonindetail','reasondetail','detail'],
+  reason:['leftoverreason','reasonforleftover','leftoverdueto','reasontype','reasoncategory','leftover','reason'],boycottReason:['forboycottspecifythereason'],
+  detail:['reasonindetail','boycottreasonindetail','reasondetail','detail'],
   actions:['actionsorefforts','actionsefforts','actions','efforts'],target:['target'],cov:['coverage','covered'],sna:['stillna'],sref:['stillref'],smiss:['stillmissed']};
 let all=[],cur=[],charts={},maps={},geo={},lk={},districtLabels={},districtBounds=new Map(),lastMapDistrict=null,GJ=null;
 Chart.register(ChartDataLabels);Chart.defaults.font.family='"Segoe UI",system-ui,sans-serif';Chart.defaults.color='#444';
@@ -129,7 +130,7 @@ Promise.all([
   const g=(o,f)=>M[f]?String(o[M[f]]??'').trim():'';
   all=p.data.map(o=>{
     const t=num(g(o,'target')),c=num(g(o,'cov')),r={camp:g(o,'campaign'),dist:g(o,'district'),uc:g(o,'uc')||'Not stated',status:normStatus(g(o,'status')),
-      reason:g(o,'reason')||'Not stated',detail:g(o,'detail')||'Not stated',act:g(o,'actions'),t,c,na:num(g(o,'sna')),rf:num(g(o,'sref'))};
+      reason:g(o,'reason')||'Not stated',boycottReason:g(o,'boycottReason')||'Not stated',detail:g(o,'detail')||'Not stated',act:g(o,'actions'),t,c,na:num(g(o,'sna')),rf:num(g(o,'sref'))};
     r.ms=M.smiss&&g(o,'smiss')!==''?num(g(o,'smiss')):Math.max(0,t-c);r.sec=secOf(r.reason);return r;
   }).filter(r=>r.dist);
   $('#main').innerHTML=SEC.map(secHTML).join('');
@@ -461,9 +462,9 @@ async function exportPowerPoint(){
     };
     const makeDetailGroup=async(base,rows,capacity,kind)=>{
       const data=sortRows(rows).map(r=>kind==='resolved'?
-        [r.dist,r.uc,r.detail,r.status,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.ms),fmt(r.na+r.rf)]:
+        [r.dist,r.uc,r.boycottReason,r.status,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.ms),fmt(r.na+r.rf)]:
         kind==='pending'?
-        [r.dist,r.uc,r.detail,r.status,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.na+r.rf),fmt(r.ms)]:
+        [r.dist,r.uc,r.boycottReason,r.status,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.na+r.rf),fmt(r.ms)]:
         [r.dist,r.uc,r.detail,r.status,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.ms),fmt(r.na+r.rf)]);
       const pageCount=Math.max(1,Math.ceil(data.length/capacity));
       await appendGroup(base,{pageCount},(doc,page)=>{
