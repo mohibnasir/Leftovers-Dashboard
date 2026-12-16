@@ -68,9 +68,10 @@ tfoot td{font-weight:700;border-top:2px solid #118DFF;position:sticky;bottom:0;b
 <main id="main"></main>
 
 <script>
-// DATA SOURCE: Google Sheet "published CSV" link. UC boundaries: local TopoJSON file.
+// DATA SOURCE: Google Sheet "published CSV" link. UC and district boundaries: local map files.
 const DATA_URL='https://docs.google.com/spreadsheets/d/e/2PACX-1vSWZJ_Cdf4_3Ckx-ej3r0y5fpSmZhps5rntujgak8RUHbhaeM5827QWczB5SChFVJ7aYdQnj-kiUHR8/pub?gid=0&single=true&output=csv';
 const UC_TOPOJSON='Final KP District & UC Wise Shapes - 26th April 2024/KP UC Wise shape File Final/UC_Wise Shpape File new.json';
+const DISTRICT_GEOJSON='Final KP District & UC Wise Shapes - 26th April 2024/KP District Wsie Shape File Final/District_boundaries.geojson';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const num=v=>{v=parseFloat(String(v).replace(/,/g,''));return isNaN(v)?0:v};
@@ -82,7 +83,7 @@ const SEC=[{k:'boycott',t:'Leftover due to Boycott',w:'Boycotts'},{k:'security',
 const FIELDS={campaign:['campaign','round'],district:['districtname','district'],uc:['unioncouncil','ucname','uc'],status:['status','resolutionstatus','boycottstatus'],
   reason:['leftoverreason','reasonforleftover','leftoverdueto','reasontype','reasoncategory','leftover','reason'],detail:['reasonindetail','boycottreasonindetail','reasondetail','detail'],
   actions:['actionsorefforts','actionsefforts','actions','efforts'],target:['target'],cov:['coverage','covered'],sna:['stillna'],sref:['stillref'],smiss:['stillmissed']};
-let all=[],cur=[],charts={},maps={},geo={},lk={},GJ=null;
+let all=[],cur=[],charts={},maps={},geo={},lk={},districtLabels={},GJ=null;
 Chart.register(ChartDataLabels);Chart.defaults.font.family='"Segoe UI",system-ui,sans-serif';Chart.defaults.color='#444';
 
 function mapHeaders(hs){
@@ -104,8 +105,9 @@ const decode=b=>{try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catc
 
 Promise.all([
   fetch(DATA_URL).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}),
-  fetch(UC_TOPOJSON).then(r=>r.ok?r.json():null).catch(()=>null)
-]).then(([b,topology])=>{
+  fetch(UC_TOPOJSON).then(r=>r.ok?r.json():null).catch(()=>null),
+  fetch(DISTRICT_GEOJSON).then(r=>r.ok?r.json():null).catch(()=>null)
+]).then(([b,topology,districtBoundaries])=>{
   const p=Papa.parse(decode(b),{header:true,skipEmptyLines:'greedy',transformHeader:h=>h.trim()});
   const M=mapHeaders(p.meta.fields),miss=['district','status','reason'].filter(f=>!M[f]);
   if(miss.length){
@@ -125,7 +127,7 @@ Promise.all([
   ['fc','fd','fs','fr'].forEach(i=>$('#'+i).onchange=render);
   const ucObject=topology&&topology.objects&&topology.objects['UC_Wise Shpape File'];
   GJ=ucObject?prep(topojson.feature(topology,ucObject)):null;
-  initMaps(topology,ucObject);render();
+  initMaps(districtBoundaries);render();
 }).catch(()=>{$('#err').style.display='block';$('#err').innerHTML='Could not read the data file <b>'+esc(DATA_URL)+'</b>. Keep it next to index.html and open the page through GitHub Pages or a local server, or check the published Google Sheet link.';$('#cnt').textContent=''});
 
 function secHTML(s){const k=s.k;return `<section class="sec"><h3>${s.t}</h3>
@@ -188,6 +190,13 @@ function renderSec(s,rows){
     sorted.map(r=>`<tr><td class="l">${esc(r.dist)}</td><td class="l">${esc(r.uc)}</td><td class="l w">${esc(r.detail)}</td><td class="l"><span class="pill" style="background:${COL[r.status]||'#888'}">${esc(r.status)}</span></td><td class="l w">${esc(r.act)}</td><td>${fmt(r.t)}</td><td>${fmt(r.c)}</td><td>${fmt(r.na)}</td><td>${fmt(r.rf)}</td><td>${fmt(r.ms)}</td></tr>`).join('')||'<tr><td class="l" colspan="10">No records.</td></tr>'}</tbody>`;
   // map
   lk[k]=lookup(rows);geo[k]&&geo[k].setStyle(sty(k));
+  const labelData=districtLabels[k];
+  if(labelData){
+    labelData.group.clearLayers();
+    const reported=new Set(rows.map(r=>norm(r.dist)));
+    labelData.markers.forEach((marker,d)=>{if(reported.has(d))marker.addTo(labelData.group)});
+    if(maps[k].getZoom()>=8&&labelData.group.getLayers().length)labelData.group.addTo(maps[k]);else maps[k].removeLayer(labelData.group);
+  }
 }
 
 // ---------- map ----------
@@ -209,21 +218,20 @@ function lookup(rows){
 }
 const ent=(k,f)=>lk[k]&&lk[k].get(f._dk?f._dk+'|'+f._uk:'*|'+f._uk);
 const sty=k=>f=>{const e=ent(k,f);return e?{fillColor:COL[e.status]||'#999',fillOpacity:.92,color:'#444',weight:.6}:{fillColor:'#fff',fillOpacity:.5,color:'#999',weight:.4}};
-function initMaps(topology,ucObject){
+function initMaps(districtBoundaries){
   SEC.forEach((s,i)=>{
     const el=$('#'+s.k+'-map');
-    if(!GJ){el.innerHTML='<p class="msg">Could not load the UC map boundaries. Check that <b>'+esc(UC_TOPOJSON)+'</b> is available next to the dashboard files.</p>';return}
+    if(!GJ||!districtBoundaries||!districtBoundaries.features){el.innerHTML='<p class="msg">Could not load map boundaries. Check that <b>'+esc(UC_TOPOJSON)+'</b> and <b>'+esc(DISTRICT_GEOJSON)+'</b> are present in the deployed dashboard folder.</p>';return}
     const m=L.map(el,{zoomSnap:.25,attributionControl:false});maps[s.k]=m;
     const lg=L.control({position:'bottomleft'});
     lg.onAdd=()=>{const d=L.DomUtil.create('div','legend');d.innerHTML=[['Resolved','#2E9E4F'],['Partially Resolved','#F28C28'],['Not Resolved','#7A1F2B'],['Not reported','#fff']].map(([t,c])=>`<i style="background:${c}"></i>${t}`).join('<br>');return d};lg.addTo(m);
     geo[s.k]=L.geoJSON(GJ,{style:sty(s.k),onEachFeature:(f,l)=>l.bindTooltip(()=>{const e=ent(s.k,f);return `<b>${esc(f._uc||'UC')}</b>${f._d?' ('+esc(f._d)+')':''}<br>`+(e?`${esc(e.status)}<br>Target ${fmt(e.t)}, still missed ${fmt(e.ms)}`:'No report')},{sticky:true})}).addTo(m);
-    if(ucObject){
-      const borders=topojson.mesh(topology,ucObject,(a,b)=>a&&b&&a.properties.District!==b.properties.District);
-      L.geoJSON(borders,{style:{color:'#0A1450',weight:2,opacity:.9,fill:false},interactive:false}).addTo(m);
-    }
+    L.geoJSON(districtBoundaries,{style:{color:'#111',weight:3,opacity:1,fill:false},interactive:false}).addTo(m);
     m.fitBounds(geo[s.k].getBounds());
-    const db=new Map();geo[s.k].eachLayer(l=>{const d=l.feature._d;if(!d)return;const b=l.getBounds();db.has(d)?db.get(d).extend(b):db.set(d,L.latLngBounds(b.getSouthWest(),b.getNorthEast()))});
-    db.forEach((b,d)=>L.marker(b.getCenter(),{interactive:false,icon:L.divIcon({className:'dlab',html:'<span>'+esc(d)+'</span>',iconSize:[0,0]})}).addTo(m));
+    const labels=L.layerGroup(),markers=new Map();districtBoundaries.features.forEach(f=>{const d=norm(pick(f.properties,['district'])),short=pick(f.properties,['shortname']),b=L.geoJSON(f).getBounds();if(d&&short&&b.isValid())markers.set(d,L.marker(b.getCenter(),{interactive:false,icon:L.divIcon({className:'dlab',html:'<span>'+esc(short)+'</span>',iconSize:[0,0]})}))});
+    districtLabels[s.k]={group:labels,markers};
+    const toggleLabels=()=>{if(m.getZoom()>=8&&labels.getLayers().length)labels.addTo(m);else m.removeLayer(labels)};
+    m.on('zoomend',toggleLabels);toggleLabels();
   });
 }
 </script>
