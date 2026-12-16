@@ -176,11 +176,14 @@ function render(){
 function renderSec(s,rows){
   const k=s.k,S=(f,a=rows)=>a.reduce((x,r)=>x+r[f],0);
   const ok=rows.filter(r=>r.status==='Resolved'||r.status==='Partially Resolved'),nr=rows.filter(r=>r.status==='Not Resolved');
+  const resolvedRate=rows.length?Math.round(ok.length*100/rows.length):0;
+  const resolvedTarget=S('t',ok),resolvedCoverage=S('c',ok);
+  const coverageRate=resolvedTarget?Math.round(resolvedCoverage*100/resolvedTarget):0;
   const cd=(l,v,sub)=>`<div class="card"><span>${l}</span><b>${v}</b><small>${sub||'&nbsp;'}</small></div>`;
   $('#'+k+'-cards').innerHTML=
     cd('Districts / Union Councils reported',fmt(new Set(rows.map(r=>r.dist)).size)+' / '+fmt(new Set(rows.map(r=>r.dist+'|'+r.uc)).size))+
     cd('Reported '+s.w,fmt(rows.length),'Total target: '+fmt(S('t')))+
-    cd('Resolved + Partially resolved '+s.w,fmt(ok.length),'Coverage: '+fmt(S('c',ok)))+
+    cd('Resolved + Partially resolved '+s.w,fmt(ok.length)+' ('+resolvedRate+'%)','Coverage: '+fmt(resolvedCoverage)+' ('+coverageRate+'% of target)')+
     cd('Not resolved '+s.w,fmt(nr.length),'Still missed: '+fmt(S('ms',nr)));
   // district table
   const dm=new Map();
