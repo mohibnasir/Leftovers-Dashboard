@@ -9,7 +9,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 :root{--navy:#0A1450;--bg:#F3F3F3}
@@ -80,6 +80,7 @@ tfoot td{font-weight:700;border-top:2px solid #118DFF;position:sticky;bottom:0;b
 <script>
 // DATA SOURCE: Google Sheet "published CSV" link. UC and district boundaries: local map files.
 const DATA_URL='https://docs.google.com/spreadsheets/d/e/2PACX-1vSWZJ_Cdf4_3Ckx-ej3r0y5fpSmZhps5rntujgak8RUHbhaeM5827QWczB5SChFVJ7aYdQnj-kiUHR8/pub?gid=0&single=true&output=csv';
+const PPTX_TEMPLATE='template.pptx';
 const UC_TOPOJSON='Final KP District & UC Wise Shapes - 26th April 2024/KP UC Wise shape File Final/UC_Wise Shpape File new.json';
 const DISTRICT_GEOJSON='Final KP District & UC Wise Shapes - 26th April 2024/KP District Wsie Shape File Final/District_boundaries.geojson';
 const $=s=>document.querySelector(s);
@@ -261,16 +262,111 @@ async function exportPowerPoint(){
   button.disabled=true;
   button.textContent='Preparing PPT...';
   try{
-    if(typeof PptxGenJS==='undefined')throw new Error('PowerPoint export library is unavailable. Check your internet connection and try again.');
-    const pptx=new PptxGenJS();
-    pptx.layout='LAYOUT_WIDE';
-    pptx.author='PEOC - KP';
-    pptx.subject='Intra-Campaign Leftover Status';
-    pptx.title='Intra-Campaign Leftover Status';
-    pptx.theme={headFontFace:'Arial',bodyFontFace:'Arial',lang:'en-US'};
-    const W=13.333,H=7.5,TEAL='278579',DARK='17483F',PALE='E7F1F8',INK='222222',GRID='C9D2D1';
-    const now=new Date(),dateText=now.toLocaleDateString('en-GB'),timeText=now.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
-    const dateLine=`Date: ${dateText}, Time: ${timeText}`;
+    if(typeof JSZip==='undefined')throw new Error('PowerPoint template support is unavailable. Check your internet connection and try again.');
+    const response=await fetch(PPTX_TEMPLATE);
+    if(!response.ok)throw new Error(`Could not load the supplied PowerPoint template (${response.status}).`);
+    const zip=await JSZip.loadAsync(await response.arrayBuffer());
+    const P='http://schemas.openxmlformats.org/presentationml/2006/main';
+    const A='http://schemas.openxmlformats.org/drawingml/2006/main';
+    const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const REL='http://schemas.openxmlformats.org/package/2006/relationships';
+    const CT='http://schemas.openxmlformats.org/package/2006/content-types';
+    const parseXml=source=>{
+      const doc=new DOMParser().parseFromString(source,'application/xml');
+      if(doc.getElementsByTagName('parsererror').length)throw new Error('The supplied PowerPoint template contains invalid XML.');
+      return doc;
+    };
+    const serializeXml=doc=>{
+      let xml=new XMLSerializer().serializeToString(doc);
+      if(!xml.startsWith('<?xml'))xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+xml;
+      return xml;
+    };
+    const slideSource={};
+    for(let i=1;i<=6;i++){
+      const file=zip.file(`ppt/slides/slide${i}.xml`);
+      if(!file)throw new Error(`The supplied template is missing slide ${i}.`);
+      slideSource[i]=await file.async('string');
+    }
+    const getShapes=doc=>Array.from(doc.getElementsByTagNameNS(P,'sp'));
+    const getTextNodes=el=>Array.from(el.getElementsByTagNameNS(A,'t'));
+    const shapeText=shape=>getTextNodes(shape).map(n=>n.textContent).join('');
+    const setShapeParts=(doc,predicate,parts)=>{
+      const shape=getShapes(doc).find(el=>predicate(shapeText(el)));
+      if(!shape)throw new Error('Could not find a matching text field in the supplied template.');
+      const nodes=getTextNodes(shape);
+      if(!nodes.length)throw new Error('A matching template text field contains no editable text.');
+      nodes.forEach((node,i)=>{node.textContent=i<parts.length?String(parts[i]):''});
+    };
+    const replaceShapeText=(doc,match,value)=>{
+      for(const shape of getShapes(doc)){
+        for(const node of getTextNodes(shape))if(node.textContent===match)node.textContent=value;
+      }
+    };
+    const tables=doc=>Array.from(doc.getElementsByTagNameNS(A,'tbl'));
+    const tableRows=table=>Array.from(table.getElementsByTagNameNS(A,'tr'));
+    const rowCells=row=>Array.from(row.getElementsByTagNameNS(A,'tc'));
+    const applyTableCellFont=(doc,cell)=>{
+      const runs=[...cell.getElementsByTagNameNS(A,'r'),...cell.getElementsByTagNameNS(A,'fld')];
+      runs.forEach(run=>{
+        if(!Array.from(run.children).some(child=>child.namespaceURI===A&&child.localName==='rPr')){
+          run.insertBefore(doc.createElementNS(A,'a:rPr'),run.firstChild);
+        }
+      });
+      const properties=['rPr','defRPr','endParaRPr']
+        .flatMap(name=>Array.from(cell.getElementsByTagNameNS(A,name)));
+      properties.forEach(property=>{
+        property.setAttribute('sz','1000');
+        let latin=Array.from(property.children).find(child=>child.namespaceURI===A&&child.localName==='latin');
+        if(!latin){
+          latin=doc.createElementNS(A,'a:latin');
+          const next=Array.from(property.children).find(child=>child.namespaceURI===A&&['ea','cs','sym','hlinkClick','hlinkMouseOver','rtl'].includes(child.localName));
+          property.insertBefore(latin,next||null);
+        }
+        latin.setAttribute('typeface','Lato');
+      });
+    };
+    const setCellText=(doc,cell,value)=>{
+      const text=String(value??''),nodes=getTextNodes(cell);
+      if(nodes.length){
+        nodes.forEach((node,i)=>{node.textContent=i===0?text:''});
+        applyTableCellFont(doc,cell);
+        return;
+      }
+      if(!text){applyTableCellFont(doc,cell);return}
+      const paragraph=cell.getElementsByTagNameNS(A,'p')[0];
+      if(!paragraph)throw new Error('A template table cell has no editable paragraph.');
+      const run=doc.createElementNS(A,'a:r'),properties=doc.createElementNS(A,'a:rPr'),textNode=doc.createElementNS(A,'a:t');
+      properties.setAttribute('lang','en-US');
+      properties.setAttribute('dirty','0');
+      textNode.textContent=text;
+      if(/^\s|\s$/.test(text))textNode.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');
+      run.appendChild(properties);
+      run.appendChild(textNode);
+      const end=paragraph.getElementsByTagNameNS(A,'endParaRPr')[0];
+      paragraph.insertBefore(run,end||null);
+      applyTableCellFont(doc,cell);
+    };
+    const fillTable=(doc,tableIndex,start,capacity,data,totalIndex,totalValues,isLast)=>{
+      const table=tables(doc)[tableIndex],rows=table&&tableRows(table);
+      if(!rows)throw new Error('A required editable table is missing from the supplied template.');
+      for(let i=0;i<capacity;i++){
+        const cells=rowCells(rows[start+i]),values=data[i]||[];
+        cells.forEach((cell,j)=>setCellText(doc,cell,values[j]??''));
+      }
+      if(totalIndex!==null){
+        const cells=rowCells(rows[totalIndex]),values=isLast?totalValues:['Continued'];
+        cells.forEach((cell,j)=>setCellText(doc,cell,values[j]??''));
+      }
+    };
+    const setTitle=(doc,oldTitle,newTitle)=>{
+      const shape=getShapes(doc).find(el=>shapeText(el).includes(oldTitle));
+      if(!shape)throw new Error(`Could not find the template title "${oldTitle}".`);
+      const node=getTextNodes(shape).find(el=>el.textContent===oldTitle);
+      if(!node)throw new Error(`Could not find the editable title text "${oldTitle}".`);
+      node.textContent=newTitle;
+    };
+    const now=new Date();
+    const timeText=now.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
     const selectedCampaign=$('#fc').value;
     const campaigns=[...new Set(cur.map(r=>r.camp).filter(Boolean))];
     const campaign=selectedCampaign||(campaigns.length===1?campaigns[0]:'All Campaigns');
@@ -283,43 +379,6 @@ async function exportPowerPoint(){
       partial:rows.filter(r=>r.status==='Partially Resolved').length,pending:rows.filter(r=>r.status==='Not Resolved').length,
       target:sum(rows,'t'),covered:sum(rows,'c'),naRef:sum(rows,'na')+sum(rows,'rf'),leftover:sum(rows,'ms')
     });
-    const makeSlide=(title,subtitle)=>{
-      const slide=pptx.addSlide();
-      const page=pptx._slides.length;
-      slide.background={color:'FFFFFF'};
-      slide.addShape(pptx.ShapeType.rect,{x:0,y:0,w:W,h:1.02,fill:{color:PALE},line:{color:PALE}});
-      slide.addText(title,{x:.68,y:.18,w:8.8,h:.38,fontFace:'Arial',fontSize:22,bold:true,color:DARK,margin:0});
-      if(subtitle)slide.addText(subtitle,{x:.7,y:.61,w:8.5,h:.24,fontFace:'Arial',fontSize:11,color:DARK,margin:0});
-      slide.addText(dateLine,{x:9.05,y:.26,w:3.7,h:.22,fontFace:'Arial',fontSize:9,bold:true,color:INK,align:'right',margin:0});
-      slide.addShape(pptx.ShapeType.rect,{x:0,y:1.01,w:W,h:.045,fill:{color:TEAL},line:{color:TEAL}});
-      slide.addShape(pptx.ShapeType.rect,{x:0,y:7.34,w:W,h:.16,fill:{color:TEAL},line:{color:TEAL}});
-      slide.addText(campaignLine,{x:.65,y:7.08,w:10.4,h:.18,fontFace:'Arial',fontSize:8,color:'5B6663',margin:0});
-      slide.addText(String(page),{x:12.15,y:7.07,w:.5,h:.2,fontFace:'Arial',fontSize:8,color:'5B6663',align:'right',margin:0});
-      return slide;
-    };
-    const addTable=(slide,headers,body,options={})=>{
-      const rows=body.length?body:[headers.map((_,i)=>i===0?'No matching records':'')];
-      const totalRow=!!options.totalRow;
-      const tableRows=[headers,...rows].map((row,ri)=>row.map((value,ci)=>{
-        const isHeader=ri===0,isTotal=totalRow&&ri===rows.length;
-        return {text:String(value??''),options:{
-          bold:isHeader||isTotal,color:isHeader||isTotal?'FFFFFF':INK,
-          fill:isHeader?TEAL:isTotal?DARK:(ri%2?'FFFFFF':'F4F7F7'),
-          align:isHeader?'center':(options.leftCols&&options.leftCols.includes(ci)?'left':'center'),
-          valign:'ctr',margin:.035,fontFace:'Arial',fontSize:isHeader?(options.headerFont||options.fontSize||8):(options.fontSize||8)
-        }};
-      }));
-      const rowH=options.rowH||.38;
-      slide.addTable(tableRows,{x:options.x||.6,y:options.y||1.42,w:options.w||12.1,h:rowH*tableRows.length,
-        colW:options.colW,rowH,border:{type:'solid',color:GRID,pt:.55},fontFace:'Arial',fontSize:options.fontSize||8,
-        color:INK,margin:.035,valign:'mid',autoPageBreak:false});
-    };
-    const addKpi=(slide,x,y,w,h,label,value,color,sub)=>{
-      slide.addShape(pptx.ShapeType.roundRect,{x,y,w,h,rectRadius:.08,fill:{color:'FFFFFF'},line:{color,pt:1.1}});
-      slide.addText(label,{x:x+.06,y:y+.1,w:w-.12,h:.22,fontFace:'Arial',fontSize:8,bold:true,color,align:'center',margin:0});
-      slide.addText(String(value),{x:x+.05,y:y+.34,w:w-.1,h:.38,fontFace:'Arial',fontSize:19,bold:true,color,align:'center',valign:'mid',margin:0});
-      if(sub)slide.addText(sub,{x:x+.04,y:y+h-.25,w:w-.08,h:.17,fontFace:'Arial',fontSize:7,color:INK,align:'center',margin:0});
-    };
     const districtStats=rows=>{
       const grouped=new Map();
       rows.forEach(r=>{
@@ -331,108 +390,166 @@ async function exportPowerPoint(){
       });
       return [...grouped].sort((a,b)=>a[0].localeCompare(b[0]));
     };
-    const summarySlide=(title,rows)=>{
+    const prepareSummary=(doc,rows,tableIndex,firstRow,capacity,totalIndex,title,otherMode)=>{
       const stats=statsFor(rows),groups=districtStats(rows);
-      const slide=makeSlide(title,'Status Overview | District-wise Summary');
-      slide.addText('KEY HIGHLIGHTS',{x:.62,y:1.35,w:3.8,h:.25,fontFace:'Arial',fontSize:13,bold:true,color:TEAL,margin:0});
-      slide.addText('Resolution Status',{x:.68,y:1.7,w:3.7,h:.22,fontFace:'Arial',fontSize:10,bold:true,color:DARK,margin:0});
-      const gap=.08,cardW=(4.0-gap*3)/4;
-      addKpi(slide,.62,2.0,cardW,1.08,'TOTAL UCs',fmt(stats.ucs),DARK,'in selected records');
-      addKpi(slide,.62+cardW+gap,2.0,cardW,1.08,'REPORTED',fmt(stats.reported),TEAL,'records');
-      addKpi(slide,.62+(cardW+gap)*2,2.0,cardW,1.08,'RESOLVED',fmt(stats.resolved), '259344','');
-      addKpi(slide,.62+(cardW+gap)*3,2.0,cardW,1.08,'PENDING',fmt(stats.pending),'B70000','');
-      const rate=stats.reported?Math.round((stats.resolved+stats.partial)*100/stats.reported):0;
-      addKpi(slide,.62,3.2,4.0,.72,'RESOLUTION RATE',`${rate}%`,TEAL,`${fmt(stats.partial)} partially resolved`);
-      slide.addText('Vaccination Progress',{x:.68,y:4.08,w:3.7,h:.22,fontFace:'Arial',fontSize:10,bold:true,color:DARK,margin:0});
-      const vacRate=stats.target?`${(stats.covered*100/stats.target).toFixed(1)}%`:'0%';
-      addKpi(slide,.62,4.38,1.27,1.3,'TARGET',fmt(stats.target),DARK,'people');
-      addKpi(slide,1.99,4.38,1.27,1.3,'COVERED',fmt(stats.covered),'259344',`Rate ${vacRate}`);
-      addKpi(slide,3.36,4.38,1.27,1.3,'LEFTOVER',fmt(stats.leftover),'B70000','people');
-      slide.addText('DISTRICT-WISE BREAKDOWN',{x:4.85,y:1.35,w:7.9,h:.25,fontFace:'Arial',fontSize:13,bold:true,color:TEAL,margin:0});
-      const headers=['District','# UCs','Reported','Resolved','Partial','Pending','Target','Covered','NA/Ref','Leftover'];
-      const data=groups.map(([name,d])=>[name,fmt(d.ucs.size),fmt(d.reported),fmt(d.resolved),fmt(d.partial),fmt(d.pending),fmt(d.target),fmt(d.covered),fmt(d.naRef),fmt(d.leftover)]);
-      data.push(['Total',fmt(stats.ucs),fmt(stats.reported),fmt(stats.resolved),fmt(stats.partial),fmt(stats.pending),fmt(stats.target),fmt(stats.covered),fmt(stats.naRef),fmt(stats.leftover)]);
-      addTable(slide,headers,data,{x:4.82,y:1.72,w:8.05,colW:[1.18,.52,.7,.7,.7,.7,.95,.9,.72,.98],rowH:.38,fontSize:7.3,leftCols:[0],totalRow:true});
-      return slide;
+      if(title)setTitle(doc,tableIndex===2?'Leftover due to Security':'Leftover due to Boycotts',title);
+      if(otherMode)setCellText(doc,tables(doc)[tableIndex].getElementsByTagNameNS(A,'tc')[2],'# of Other/HR Leftovers');
+      if(tableIndex===0){
+        const resolution=stats.reported?Math.round((stats.resolved+stats.partial)*100/stats.reported):0;
+        const pendingRate=stats.reported?Math.round(stats.pending*100/stats.reported):0;
+        const vaccination=stats.target?Math.round(stats.covered*100/stats.target):0;
+        setShapeParts(doc,text=>text.includes('Resolution Rate')&&text.includes('xx'),[resolution,'%','Resolution Rate']);
+        setShapeParts(doc,text=>text.includes('%')&&text.includes('Pending')&&text.includes('xx'),[pendingRate,'%','Pending']);
+        setShapeParts(doc,text=>text.includes('Total UCs')&&text.includes('xx'),[fmt(stats.ucs),'Total UCs']);
+        setShapeParts(doc,text=>text.includes('Vaccinated')&&text.includes('x'),[fmt(stats.covered),'Vaccinated']);
+        setShapeParts(doc,text=>text.includes('Leftover')&&text.includes('xx'),[fmt(stats.leftover),'Leftover']);
+        setShapeParts(doc,text=>text.includes('Vaccination Rate')&&text.includes('0'),[vaccination,'%','Vaccination Rate']);
+        const values=[fmt(stats.reported),fmt(stats.resolved),fmt(stats.pending),fmt(stats.target)];
+        const standalone=getShapes(doc).filter(shape=>shapeText(shape)==='xx');
+        if(standalone.length!==values.length)throw new Error('Could not map all highlight values in the supplied template.');
+        standalone.forEach((shape,i)=>{getTextNodes(shape)[0].textContent=values[i]});
+      }
+      const total=['Total',fmt(stats.ucs),fmt(stats.reported),fmt(stats.resolved),fmt(stats.partial),fmt(stats.pending),fmt(stats.target),fmt(stats.covered),fmt(stats.naRef),fmt(stats.leftover)];
+      const securityTotal=['Grand Total',fmt(stats.reported),fmt(stats.resolved),fmt(stats.partial),fmt(stats.pending),fmt(stats.target),fmt(stats.covered),fmt(stats.naRef),fmt(stats.leftover)];
+      const data=groups.map(([name,d])=>tableIndex===0?
+        [name,fmt(d.ucs.size),fmt(d.reported),fmt(d.resolved),fmt(d.partial),fmt(d.pending),fmt(d.target),fmt(d.covered),fmt(d.naRef),fmt(d.leftover)]:
+        [name,fmt(d.reported),fmt(d.resolved),fmt(d.partial),fmt(d.pending),fmt(d.target),fmt(d.covered),fmt(d.naRef),fmt(d.leftover)]);
+      return {data,total:tableIndex===0?total:securityTotal,capacity,firstRow,totalIndex};
     };
-    const detailSlides=(title,rows,headers,rowValues,colW)=>{
-      const perPage=4,pageCount=Math.max(1,Math.ceil(rows.length/perPage));
+    const sortRows=rows=>[...rows].sort((a,b)=>a.dist.localeCompare(b.dist)||a.uc.localeCompare(b.uc));
+    const groups=[];
+    const originalUsed=new Set();
+    let nextSlideNumber=Math.max(...Object.keys(zip.files).map(name=>{const match=name.match(/^ppt\/slides\/slide(\d+)\.xml$/);return match?Number(match[1]):0}))+1;
+    const appendGroup=async(base,items,renderPage)=>{
+      const pageCount=Math.max(1,items.pageCount||1);
       for(let page=0;page<pageCount;page++){
-        const batch=rows.slice(page*perPage,(page+1)*perPage);
-        const slide=makeSlide(title,pageCount>1?`Page ${page+1} of ${pageCount}`:'');
-        if(!batch.length){
-          slide.addText('No records match the current filters.',{x:.8,y:2.5,w:11.7,h:.5,fontFace:'Arial',fontSize:18,color:DARK,align:'center',margin:0});
-          continue;
+        const isOriginal=!originalUsed.has(base);
+        originalUsed.add(base);
+        const path=isOriginal?`ppt/slides/slide${base}.xml`:`ppt/slides/slide${nextSlideNumber++}.xml`;
+        const doc=parseXml(slideSource[base]);
+        renderPage(doc,page,pageCount,isOriginal);
+        if(!isOriginal){
+          const relPath=`ppt/slides/_rels/slide${path.match(/slide(\d+)\.xml$/)[1]}.xml.rels`;
+          const sourceRel=zip.file(`ppt/slides/_rels/slide${base}.xml.rels`);
+          if(!sourceRel)throw new Error(`The supplied template is missing relationships for slide ${base}.`);
+          const relDoc=parseXml(await sourceRel.async('string'));
+          for(const relationship of Array.from(relDoc.getElementsByTagNameNS(REL,'Relationship'))){
+            if(relationship.getAttribute('Type').endsWith('/notesSlide'))relationship.parentNode.removeChild(relationship);
+          }
+          zip.file(relPath,serializeXml(relDoc));
         }
-        addTable(slide,headers,batch.map(rowValues),{x:.6,y:1.43,w:12.1,colW,rowH:1.08,fontSize:8,leftCols:[0,1,2,4]});
+        zip.file(path,serializeXml(doc));
+        groups.push({base,path,isOriginal});
       }
     };
-    const pendingListSlides=(title,rows)=>{
-      const pending=rows.filter(r=>r.status==='Not Resolved'&&r.ms>0).sort((a,b)=>a.dist.localeCompare(b.dist)||a.uc.localeCompare(b.uc));
-      const perColumn=12,pageSize=perColumn*4,pageCount=Math.max(1,Math.ceil(pending.length/pageSize));
-      for(let page=0;page<pageCount;page++){
-        const slide=makeSlide(title,pageCount>1?`Page ${page+1} of ${pageCount}`:'');
-        if(!pending.length){
-          slide.addText('No pending leftover records match the current filters.',{x:.8,y:2.5,w:11.7,h:.5,fontFace:'Arial',fontSize:18,color:DARK,align:'center',margin:0});
-          continue;
+    const makeSummaryGroup=async(base,rows,tableIndex,firstRow,capacity,totalIndex,title,otherMode)=>{
+      const prepared=prepareSummary(parseXml(slideSource[base]),rows,tableIndex,firstRow,capacity,totalIndex,title,otherMode);
+      const pageCount=Math.max(1,Math.ceil(prepared.data.length/capacity));
+      await appendGroup(base,{pageCount},(doc,page,pages)=>{
+        const view=prepareSummary(doc,rows,tableIndex,firstRow,capacity,totalIndex,title,otherMode);
+        const slice=view.data.slice(page*capacity,(page+1)*capacity);
+        fillTable(doc,tableIndex,firstRow,capacity,slice,totalIndex,view.total,page===pages-1);
+        if(tableIndex===2){
+          const kpiTables=tables(doc);
+          const first=tableRows(kpiTables[0]),second=tableRows(kpiTables[1]),stats=statsFor(rows);
+          const resolution=stats.reported?Math.round((stats.resolved+stats.partial)*100/stats.reported):0;
+          const vaccination=stats.target?Math.round(stats.covered*100/stats.target):0;
+          [[fmt(stats.reported)],[`${fmt(stats.resolved)} (${resolution}%)`],[fmt(stats.pending)]].forEach((value,i)=>setCellText(doc,rowCells(first[i])[1],value[0]));
+          [[fmt(stats.target)],[`${fmt(stats.covered)} (${vaccination}%)`],[fmt(stats.leftover)]].forEach((value,i)=>setCellText(doc,rowCells(second[i])[1],value[0]));
         }
-        for(let col=0;col<4;col++){
-          const x=.35+col*3.18,batch=pending.slice(page*pageSize+col*perColumn,page*pageSize+(col+1)*perColumn);
-          if(!batch.length)continue;
-          addTable(slide,['District','UC','Leftover'],batch.map(r=>[r.dist,r.uc,fmt(r.ms)]),{x,y:1.45,w:3.0,colW:[.9,1.45,.65],rowH:.39,fontSize:7.5,leftCols:[0,1]});
-        }
-      }
+      });
     };
-    const cover=pptx.addSlide();
-    cover.background={color:'FFFFFF'};
-    cover.addShape(pptx.ShapeType.rect,{x:0,y:0,w:6.62,h:H,fill:{color:TEAL},line:{color:TEAL}});
-    cover.addShape(pptx.ShapeType.rect,{x:6.62,y:0,w:W-6.62,h:H,fill:{color:PALE},line:{color:PALE}});
-    cover.addText('Intra-Campaign',{x:.9,y:1.35,w:5.15,h:.72,fontFace:'Arial',fontSize:32,bold:true,color:'FFFFFF',margin:0});
-    cover.addText('Leftover Status',{x:.9,y:2.25,w:5.15,h:.72,fontFace:'Arial',fontSize:32,bold:true,color:'FFFFFF',margin:0});
-    cover.addShape(pptx.ShapeType.line,{x:.9,y:3.65,w:4.7,h:0,line:{color:'C5E7A8',width:2}});
-    cover.addText(campaignLine,{x:.9,y:4.15,w:5.15,h:.6,fontFace:'Arial',fontSize:20,bold:true,color:'EAF3E7',margin:0});
-    cover.addText(dateLine,{x:.9,y:4.95,w:5.15,h:.32,fontFace:'Arial',fontSize:12,color:'FFFFFF',margin:0});
-    cover.addText('PEOC - KP',{x:7.45,y:2.55,w:5.0,h:.7,fontFace:'Arial',fontSize:30,bold:true,color:DARK,align:'center',margin:0});
-    cover.addText('Boycotts, Security and Other Reasons',{x:7.45,y:3.35,w:5.0,h:.55,fontFace:'Arial',fontSize:15,color:TEAL,align:'center',margin:0});
-    cover.addShape(pptx.ShapeType.rect,{x:7.85,y:4.15,w:4.2,h:.08,fill:{color:TEAL},line:{color:TEAL}});
-    cover.addText('Editable PowerPoint report',{x:7.45,y:4.5,w:5.0,h:.35,fontFace:'Arial',fontSize:12,color:'52605D',align:'center',margin:0});
+    const makeDetailGroup=async(base,rows,capacity,kind)=>{
+      const data=sortRows(rows).map(r=>kind==='resolved'?
+        [r.dist,r.uc,r.detail,r.status,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.ms),fmt(r.na+r.rf)]:
+        kind==='pending'?
+        [r.dist,r.uc,r.detail,r.status,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.na+r.rf),fmt(r.ms)]:
+        [r.dist,r.uc,r.detail,r.status,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.ms),fmt(r.na+r.rf)]);
+      const pageCount=Math.max(1,Math.ceil(data.length/capacity));
+      await appendGroup(base,{pageCount},(doc,page)=>{
+        if(kind==='other'){
+          setTitle(doc,'Fully / Partially Resolved Boycotts Details','Other and HR Leftover Details');
+          setCellText(doc,tables(doc)[0].getElementsByTagNameNS(A,'tc')[2],'Other/HR Reason');
+        }
+        fillTable(doc,0,1,capacity,data.slice(page*capacity,(page+1)*capacity),null,null,false);
+      });
+    };
+    const cover=parseXml(slideSource[1]);
+    setShapeParts(cover,text=>text.includes('NID')&&text.includes('PEOC'),[campaignLine]);
+    groups.push({base:1,path:'ppt/slides/slide1.xml',isOriginal:true});
+    originalUsed.add(1);
+    zip.file('ppt/slides/slide1.xml',serializeXml(cover));
     const boycotts=rowsFor('boycott'),security=rowsFor('security'),other=rowsFor('other');
-    summarySlide('Leftover due to Boycotts',boycotts);
-    detailSlides('Fully / Partially Resolved Boycotts Details',boycotts.filter(r=>r.status==='Resolved'||r.status==='Partially Resolved'),
-      ['District','Union Council','Boycott Reason','Status','Efforts Done','Target','Covered','Leftover'],
-      r=>[r.dist,r.uc,r.detail,r.status,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.ms)],
-      [1.0,1.1,1.75,1.0,4.6,.8,.9,.95]);
-    detailSlides('Pending Boycotts Details',boycotts.filter(r=>r.status==='Not Resolved'),
-      ['District','Union Council','Boycott Reason','Status','Efforts Done','Target','Covered','Leftover'],
-      r=>[r.dist,r.uc,r.detail,r.status,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.ms)],
-      [1.0,1.1,1.75,1.0,4.6,.8,.9,.95]);
-    pendingListSlides('Pending Boycott UCs | Leftover',boycotts);
-    summarySlide('Leftover due to Security',security);
-    detailSlides('Pending Security Leftover',security.filter(r=>r.status==='Not Resolved'),
-      ['District','Union Council','Leftover Reason','Efforts Done','Target','Covered','NA/Ref','Leftover'],
-      r=>[r.dist,r.uc,r.detail,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.na+r.rf),fmt(r.ms)],
-      [1.15,1.25,2.1,4.2,.9,.9,.8,.8]);
-    pendingListSlides('Pending Security UCs | Leftover',security);
+    await makeSummaryGroup(2,boycotts,0,2,4,6,'Leftover due to Boycotts',false);
+    const boycottResolved=boycotts.filter(r=>r.status==='Resolved'||r.status==='Partially Resolved');
+    await makeDetailGroup(3,boycottResolved,3,'resolved');
+    await makeDetailGroup(4,boycotts.filter(r=>r.status==='Not Resolved'),2,'pending');
+    await makeSummaryGroup(5,security,2,2,8,10,'Leftover due to Security',false);
+    const pendingSecurity=sortRows(security.filter(r=>r.status==='Not Resolved'&&r.ms>0))
+      .map(r=>[r.dist,r.uc,fmt(r.ms)]);
+    const securityPages=Math.max(1,Math.ceil(pendingSecurity.length/14));
+    await appendGroup(6,{pageCount:securityPages},(doc,page)=>{
+      fillTable(doc,0,1,14,pendingSecurity.slice(page*14,(page+1)*14),null,null,false);
+    });
     if(other.length){
-      summarySlide('Leftover due to Others and HR',other);
-      detailSlides('Other and HR Leftover Details',other,
-        ['District','Union Council','Reason','Status','Efforts Done','Target','Covered','Leftover'],
-        r=>[r.dist,r.uc,r.detail,r.status,r.act||'-',fmt(r.t),fmt(r.c),fmt(r.ms)],
-        [1.0,1.1,1.75,1.0,4.6,.8,.9,.95]);
+      await makeSummaryGroup(2,other,0,2,4,6,'Leftover due to Others and HR',true);
+      await makeDetailGroup(3,other,3,'other');
     }
+    const reportTime=`Report Time: ${timeText}`;
+    for(const item of groups){
+      const doc=item.path==='ppt/slides/slide1.xml'?cover:parseXml(await zip.file(item.path).async('string'));
+      if(item.base!==1)replaceShapeText(doc,'Report Time: 11:45 AM',reportTime);
+      if(item.path!=='ppt/slides/slide1.xml')zip.file(item.path,serializeXml(doc));
+    }
+    const presentation=parseXml(await zip.file('ppt/presentation.xml').async('string'));
+    const presentationRels=parseXml(await zip.file('ppt/_rels/presentation.xml.rels').async('string'));
+    const relNodes=Array.from(presentationRels.getElementsByTagNameNS(REL,'Relationship'));
+    const targetPath=target=>{
+      const clean=target.replace(/^\/+/,'');
+      return clean.startsWith('ppt/')?clean:`ppt/${clean.replace(/^\.?\//,'')}`;
+    };
+    const originalIds=new Map(),originalSldIds=new Map();
+    for(const rel of relNodes){
+      const path=targetPath(rel.getAttribute('Target'));
+      if(path.match(/^ppt\/slides\/slide\d+\.xml$/))originalIds.set(path,rel.getAttribute('Id'));
+    }
+    const sldIdList=presentation.getElementsByTagNameNS(P,'sldIdLst')[0];
+    if(!sldIdList)throw new Error('The supplied template has no slide list.');
+    for(const node of Array.from(sldIdList.getElementsByTagNameNS(P,'sldId'))){
+      const relId=node.getAttributeNS(R,'id'),rel=relNodes.find(el=>el.getAttribute('Id')===relId);
+      if(rel)originalSldIds.set(targetPath(rel.getAttribute('Target')),node.cloneNode(true));
+    }
+    let nextRelId=Math.max(0,...relNodes.map(node=>Number((node.getAttribute('Id').match(/\d+$/)||[])[0]||0)))+1;
+    let nextSldId=Math.max(255,...Array.from(sldIdList.getElementsByTagNameNS(P,'sldId')).map(node=>Number(node.getAttribute('id'))||0))+1;
+    const contentTypes=parseXml(await zip.file('[Content_Types].xml').async('string'));
+    for(const item of groups){
+      if(item.isOriginal)continue;
+      const relId=`rId${nextRelId++}`;
+      const relationship=presentationRels.createElementNS(REL,'Relationship');
+      relationship.setAttribute('Id',relId);
+      relationship.setAttribute('Type',`${R}/slide`);
+      relationship.setAttribute('Target',item.path.replace(/^ppt\//,''));
+      presentationRels.documentElement.appendChild(relationship);
+      const slideId=presentation.createElementNS(P,'p:sldId');
+      slideId.setAttribute('id',String(nextSldId++));
+      slideId.setAttributeNS(R,'r:id',relId);
+      item.slideId=slideId;
+      const override=contentTypes.createElementNS(CT,'Override');
+      override.setAttribute('PartName',`/${item.path}`);
+      override.setAttribute('ContentType','application/vnd.openxmlformats-officedocument.presentationml.slide+xml');
+      contentTypes.documentElement.appendChild(override);
+    }
+    while(sldIdList.firstChild)sldIdList.removeChild(sldIdList.firstChild);
+    for(const item of groups){
+      const node=item.isOriginal?originalSldIds.get(item.path):item.slideId;
+      if(!node)throw new Error(`Could not register template slide ${item.path}.`);
+      sldIdList.appendChild(node);
+    }
+    zip.file('ppt/presentation.xml',serializeXml(presentation));
+    zip.file('ppt/_rels/presentation.xml.rels',serializeXml(presentationRels));
+    zip.file('[Content_Types].xml',serializeXml(contentTypes));
     const safeCampaign=campaign.replace(/[<>:"|?*]/g,'-').replace(/[\\/]/g,'-');
-    const fileName=`Intra-Campaign Leftover Status - ${safeCampaign}.pptx`;
-    const zip=await JSZip.loadAsync(await pptx.write({outputType:'base64'}),{base64:true});
-    const presentation=zip.file('ppt/presentation.xml');
-    if(!presentation)throw new Error('Generated presentation is missing its main XML part.');
-    let presentationXml=await presentation.async('string');
-    // PowerPoint requires notesMasterIdLst before sldIdLst in the presentation part.
-    const notesMaster=presentationXml.match(/<p:notesMasterIdLst\b[\s\S]*?<\/p:notesMasterIdLst>/);
-    const slideMasters=presentationXml.match(/<p:sldMasterIdLst\b[\s\S]*?<\/p:sldMasterIdLst>/);
-    if(!notesMaster||!slideMasters)throw new Error('Could not normalize the presentation structure.');
-    presentationXml=presentationXml.replace(notesMaster[0],'');
-    presentationXml=presentationXml.replace(slideMasters[0],slideMasters[0]+notesMaster[0]);
-    zip.file('ppt/presentation.xml',presentationXml);
+    const fileName=`Leftovers Intra-Campaign Status - ${safeCampaign}.pptx`;
     const blob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation'});
     const url=URL.createObjectURL(blob),link=document.createElement('a');
     link.href=url;link.download=fileName;document.body.appendChild(link);link.click();link.remove();
