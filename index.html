@@ -94,7 +94,7 @@ const SEC=[{k:'boycott',t:'Leftover due to Boycott',w:'Boycotts'},{k:'security',
 const FIELDS={campaign:['campaign','round'],district:['districtname','district'],uc:['unioncouncil','ucname','uc'],status:['status','resolutionstatus','boycottstatus'],
   reason:['leftoverreason','reasonforleftover','leftoverdueto','reasontype','reasoncategory','leftover','reason'],boycottReason:['forboycottspecifythereason'],
   detail:['reasonindetail','boycottreasonindetail','reasondetail','detail'],
-  actions:['actionsorefforts','actionsefforts','actions','efforts'],target:['target'],cov:['coverage','covered'],sna:['stillna'],sref:['stillref'],smiss:['stillmissed']};
+  actions:['actionsorefforts','actionsefforts','actions','efforts'],target:['target'],cov:['coverage','covered'],sna:['stillna'],sref:['stillref'],smiss:['finalstillmissed','stillmissed']};
 let all=[],cur=[],charts={},maps={},geo={},lk={},districtLabels={},districtBounds=new Map(),lastMapDistrict=null,GJ=null;
 Chart.register(ChartDataLabels);Chart.defaults.font.family='"Segoe UI",system-ui,sans-serif';Chart.defaults.color='#444';
 
@@ -131,7 +131,7 @@ Promise.all([
   all=p.data.map(o=>{
     const t=num(g(o,'target')),c=num(g(o,'cov')),r={camp:g(o,'campaign'),dist:g(o,'district'),uc:g(o,'uc')||'Not stated',status:normStatus(g(o,'status')),
       reason:g(o,'reason')||'Not stated',boycottReason:g(o,'boycottReason')||'Not stated',detail:g(o,'detail')||'Not stated',act:g(o,'actions'),t,c,na:num(g(o,'sna')),rf:num(g(o,'sref'))};
-    r.ms=M.smiss&&g(o,'smiss')!==''?num(g(o,'smiss')):Math.max(0,t-c);r.sec=secOf(r.reason);return r;
+    r.ms=M.smiss?num(g(o,'smiss')):Math.max(0,t-c);r.sec=secOf(r.reason);return r;
   }).filter(r=>r.dist);
   $('#main').innerHTML=SEC.map(secHTML).join('');
   const fill=(id,l)=>[...new Set(l.filter(Boolean))].sort().forEach(v=>$(id).add(new Option(v,v)));
@@ -184,7 +184,7 @@ function renderSec(s,rows){
     cd('Districts / Union Councils reported',fmt(new Set(rows.map(r=>r.dist)).size)+' / '+fmt(new Set(rows.map(r=>r.dist+'|'+r.uc)).size))+
     cd('Reported '+s.w,fmt(rows.length),'Total target: '+fmt(S('t')))+
     cd('Resolved + Partially resolved '+s.w,fmt(ok.length)+' ('+resolvedRate+'%)','Coverage: '+fmt(resolvedCoverage)+' ('+coverageRate+'% of target)')+
-    cd('Not resolved '+s.w,fmt(nr.length),'Still missed: '+fmt(S('ms',nr)));
+    cd('Not resolved '+s.w,fmt(nr.length),'Final still missed: '+fmt(S('ms')));
   // district table
   const dm=new Map();
   rows.forEach(r=>{let d=dm.get(r.dist);if(!d)dm.set(r.dist,d={ucs:new Set(),n:0,res:0,par:0,nr:0,t:0,c:0,nr2:0,ms:0});
