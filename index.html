@@ -9,7 +9,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 :root{--navy:#0A1450;--bg:#F3F3F3}
@@ -306,7 +306,7 @@ async function exportPowerPoint(){
           bold:isHeader||isTotal,color:isHeader||isTotal?'FFFFFF':INK,
           fill:isHeader?TEAL:isTotal?DARK:(ri%2?'FFFFFF':'F4F7F7'),
           align:isHeader?'center':(options.leftCols&&options.leftCols.includes(ci)?'left':'center'),
-          valign:'mid',margin:.035,fontFace:'Arial',fontSize:isHeader?(options.headerFont||options.fontSize||8):(options.fontSize||8)
+          valign:'ctr',margin:.035,fontFace:'Arial',fontSize:isHeader?(options.headerFont||options.fontSize||8):(options.fontSize||8)
         }};
       }));
       const rowH=options.rowH||.38;
