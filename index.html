@@ -421,7 +421,22 @@ async function exportPowerPoint(){
         [1.0,1.1,1.75,1.0,4.6,.8,.9,.95]);
     }
     const safeCampaign=campaign.replace(/[<>:"|?*]/g,'-').replace(/[\\/]/g,'-');
-    await pptx.writeFile({fileName:`Intra-Campaign Leftover Status - ${safeCampaign}.pptx`});
+    const fileName=`Intra-Campaign Leftover Status - ${safeCampaign}.pptx`;
+    const zip=await JSZip.loadAsync(await pptx.write({outputType:'base64'}),{base64:true});
+    const presentation=zip.file('ppt/presentation.xml');
+    if(!presentation)throw new Error('Generated presentation is missing its main XML part.');
+    let presentationXml=await presentation.async('string');
+    // PowerPoint requires notesMasterIdLst before sldIdLst in the presentation part.
+    const notesMaster=presentationXml.match(/<p:notesMasterIdLst\b[\s\S]*?<\/p:notesMasterIdLst>/);
+    const slideMasters=presentationXml.match(/<p:sldMasterIdLst\b[\s\S]*?<\/p:sldMasterIdLst>/);
+    if(!notesMaster||!slideMasters)throw new Error('Could not normalize the presentation structure.');
+    presentationXml=presentationXml.replace(notesMaster[0],'');
+    presentationXml=presentationXml.replace(slideMasters[0],slideMasters[0]+notesMaster[0]);
+    zip.file('ppt/presentation.xml',presentationXml);
+    const blob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation'});
+    const url=URL.createObjectURL(blob),link=document.createElement('a');
+    link.href=url;link.download=fileName;document.body.appendChild(link);link.click();link.remove();
+    window.setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(error){
     $('#err').style.display='block';
     $('#err').textContent='Could not export PowerPoint: '+(error&&error.message?error.message:String(error));
