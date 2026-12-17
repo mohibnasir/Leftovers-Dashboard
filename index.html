@@ -108,6 +108,24 @@ tfoot td{font-weight:750;border-top:2px solid var(--accent);position:sticky;bott
 <script>
 // DATA SOURCE: Google Sheet "published CSV" link. UC and district boundaries: local map files.
 const DATA_URL='https://docs.google.com/spreadsheets/d/e/2PACX-1vSWZJ_Cdf4_3Ckx-ej3r0y5fpSmZhps5rntujgak8RUHbhaeM5827QWczB5SChFVJ7aYdQnj-kiUHR8/pub?gid=0&single=true&output=csv';
+const CAMPAIGN_SHEETS=[
+  {name:'NID Dec 26',gid:'0'},
+  {name:'SNID Nov 26',gid:'1633482751'},
+  {name:'SNID Sep 26',gid:'1436124128'},
+  {name:'Aug 2026',gid:'135569191'},
+  {name:'July 2026',gid:'867199605'},
+  {name:'SNID May 2026',gid:'1676304437'},
+  {name:'NID April 26',gid:'245069824'},
+  {name:'NID FEB 26',gid:'909391321'},
+  {name:'NID Dec 2025',gid:'1909459744'},
+  {name:'NID Oct 2025',gid:'1114226965'},
+  {name:'NID MAY 25',gid:'668688684'},
+  {name:'SNID Sep 25',gid:'1002759042'},
+  {name:'Bordering UC July 2025',gid:'1699138342'},
+  {name:'NID April 2025',gid:'1408333987'},
+  {name:'NID Feb 2025',gid:'658112953'},
+  {name:'NID Feb backup 11:43, 13 march',gid:'1868291559'}
+];
 const PPTX_TEMPLATE='template.pptx';
 const UC_TOPOJSON='Final KP District & UC Wise Shapes - 26th April 2024/KP UC Wise shape File Final/UC_Wise Shpape File new.json';
 const DISTRICT_GEOJSON='Final KP District & UC Wise Shapes - 26th April 2024/KP District Wsie Shape File Final/District_boundaries.geojson';
@@ -143,26 +161,29 @@ function normStatus(s){
 }
 const secOf=r=>/boycott/i.test(r)?'boycott':/secur/i.test(r)?'security':'other';
 const decode=b=>{try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(e){return new TextDecoder('windows-1252').decode(b)}};
+const campaignSheetUrl=gid=>{const url=new URL(DATA_URL);url.searchParams.set('gid',gid);return url.href};
+const loadCampaignSheet=async sheet=>{
+  const response=await fetch(campaignSheetUrl(sheet.gid));
+  if(!response.ok)throw new Error(`Could not load campaign tab "${sheet.name}" (HTTP ${response.status}).`);
+  const parsed=Papa.parse(decode(await response.arrayBuffer()),{header:true,skipEmptyLines:'greedy',transformHeader:h=>h.trim()});
+  const M=mapHeaders(parsed.meta.fields),missing=['district','status','reason'].filter(field=>!M[field]);
+  if(missing.length)throw new Error(`Campaign tab "${sheet.name}" is missing required columns: ${missing.join(', ')}.`);
+  const g=(row,field)=>M[field]?String(row[M[field]]??'').trim():'';
+  return parsed.data.map(row=>{
+    const t=num(g(row,'target')),c=num(g(row,'cov')),record={camp:g(row,'campaign')||sheet.name,dist:g(row,'district'),
+      uc:g(row,'uc')||'Not stated',status:normStatus(g(row,'status')),reason:g(row,'reason')||'Not stated',
+      boycottReason:g(row,'boycottReason')||'Not stated',detail:g(row,'detail')||'Not stated',
+      act:g(row,'actions'),boycottAct:g(row,'boycottActions'),t,c,na:num(g(row,'sna')),rf:num(g(row,'sref'))};
+    record.ms=M.smiss?num(g(row,'smiss')):Math.max(0,t-c);record.sec=secOf(record.reason);return record;
+  }).filter(record=>record.dist);
+};
 
 Promise.all([
-  fetch(DATA_URL).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}),
+  Promise.all(CAMPAIGN_SHEETS.map(loadCampaignSheet)).then(sheets=>sheets.flat()),
   fetch(UC_TOPOJSON).then(r=>r.ok?r.json():null).catch(()=>null),
   fetch(DISTRICT_GEOJSON).then(r=>r.ok?r.json():null).catch(()=>null)
-]).then(([b,topology,districtBoundaries])=>{
-  const p=Papa.parse(decode(b),{header:true,skipEmptyLines:'greedy',transformHeader:h=>h.trim()});
-  const M=mapHeaders(p.meta.fields),miss=['district','status','reason'].filter(f=>!M[f]);
-  if(miss.length){
-    $('#err').style.display='block';
-    $('#err').innerHTML='Could not find these columns: <b>'+miss.join(', ')+'</b>. Columns found in your file: '+esc(p.meta.fields.join(' | '))+'. Rename your headers (for example District, Status, Leftover Reason) or tell me the exact names.';
-    $('#cnt').textContent='';return;
-  }
-  const g=(o,f)=>M[f]?String(o[M[f]]??'').trim():'';
-  all=p.data.map(o=>{
-    const t=num(g(o,'target')),c=num(g(o,'cov')),r={camp:g(o,'campaign'),dist:g(o,'district'),uc:g(o,'uc')||'Not stated',status:normStatus(g(o,'status')),
-      reason:g(o,'reason')||'Not stated',boycottReason:g(o,'boycottReason')||'Not stated',detail:g(o,'detail')||'Not stated',
-      act:g(o,'actions'),boycottAct:g(o,'boycottActions'),t,c,na:num(g(o,'sna')),rf:num(g(o,'sref'))};
-    r.ms=M.smiss?num(g(o,'smiss')):Math.max(0,t-c);r.sec=secOf(r.reason);return r;
-  }).filter(r=>r.dist);
+]).then(([campaignRows,topology,districtBoundaries])=>{
+  all=campaignRows;
   $('#main').innerHTML=SEC.map(secHTML).join('');
   const fill=(id,l)=>[...new Set(l.filter(Boolean))].sort().forEach(v=>$(id).add(new Option(v,v)));
   fill('#fc',all.map(r=>r.camp));fill('#fd',all.map(r=>r.dist));fill('#fs',all.map(r=>r.status));fill('#fr',all.map(r=>r.reason));
@@ -170,7 +191,7 @@ Promise.all([
   const ucObject=topology&&topology.objects&&topology.objects['UC_Wise Shpape File'];
   GJ=ucObject?prep(topojson.feature(topology,ucObject)):null;
   initMaps(districtBoundaries);$('#exportPptBtn').disabled=false;render();
-}).catch(()=>{$('#err').style.display='block';$('#err').innerHTML='Could not read the data file <b>'+esc(DATA_URL)+'</b>. Keep it next to index.html and open the page through GitHub Pages or a local server, or check the published Google Sheet link.';$('#cnt').textContent=''});
+}).catch(error=>{$('#err').style.display='block';$('#err').textContent='Could not load dashboard data: '+(error&&error.message?error.message:'Unknown error.');$('#cnt').textContent=''});
 
 function secHTML(s){const k=s.k;return `<section class="sec sec-${k}"><h3>${s.t}</h3>
 <div class="cards" id="${k}-cards"></div>
