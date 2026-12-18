@@ -262,6 +262,21 @@ const yearFromText=value=>{
   return token.length===2?String(2000+Number(token)):token;
 };
 const campaignYear=(campaign,sourceTab)=>yearFromText(campaign)||yearFromText(sourceTab)||'Unknown';
+const CAMPAIGN_MONTHS={jan:1,january:1,feb:2,february:2,mar:3,march:3,apr:4,april:4,may:5,
+  jun:6,june:6,jul:7,july:7,aug:8,august:8,sep:9,sept:9,september:9,oct:10,october:10,
+  nov:11,november:11,dec:12,december:12};
+const campaignSortInfo=value=>{
+  const campaign=typeof value==='string'?value:(value.campaign||value.name||'');
+  const year=typeof value==='string'?campaignYear(campaign):value.year;
+  const tokens=campaign.toLowerCase().match(/[a-z]+/g)||[];
+  const month=tokens.map(token=>CAMPAIGN_MONTHS[token]).find(number=>number!==undefined)||13;
+  const numericYear=year&&year!=='Unknown'?Number(year):Number(yearFromText(campaign));
+  return{campaign,year:Number.isFinite(numericYear)?numericYear:Infinity,month};
+};
+const compareCampaigns=(a,b)=>{
+  const first=campaignSortInfo(a),second=campaignSortInfo(b);
+  return first.year-second.year||first.month-second.month||first.campaign.localeCompare(second.campaign);
+};
 const campaignSheetUrl=gid=>{const url=new URL(DATA_URL);url.searchParams.set('gid',gid);return url.href};
 const loadCampaignSheet=async sheet=>{
   const response=await fetch(campaignSheetUrl(sheet.gid));
@@ -287,8 +302,8 @@ Promise.all([
 ]).then(([campaignRows,topology,districtBoundaries])=>{
   all=campaignRows;
   $('#main').innerHTML=SEC.map(secHTML).join('')+trendHTML();
-  const fill=(id,l)=>[...new Set(l.filter(Boolean))].sort().forEach(v=>$(id).add(new Option(v,v)));
-  fill('#fc',all.map(r=>r.camp));fill('#fd',all.map(r=>r.dist));fill('#fs',all.map(r=>r.status));fill('#fr',all.map(r=>r.reason));
+  const fill=(id,l,compare=(a,b)=>a.localeCompare(b))=>[...new Set(l.filter(Boolean))].sort(compare).forEach(v=>$(id).add(new Option(v,v)));
+  fill('#fc',all.map(r=>r.camp),compareCampaigns);fill('#fd',all.map(r=>r.dist));fill('#fs',all.map(r=>r.status));fill('#fr',all.map(r=>r.reason));
   ['fc','fd','fs','fr'].forEach(i=>$('#'+i).onchange=render);
   const ucObject=topology&&topology.objects&&topology.objects['UC_Wise Shpape File'];
   GJ=ucObject?prep(topojson.feature(topology,ucObject)):null;
@@ -510,7 +525,7 @@ function renderTrendMaps(rows){
     if(!grouped.has(row.camp))grouped.set(row.camp,[]);
     grouped.get(row.camp).push(row);
   });
-  const campaigns=[...grouped.keys()].sort((a,b)=>a.localeCompare(b));
+  const campaigns=[...grouped.keys()].sort(compareCampaigns);
   const unmappedByCampaign=new Map();
   trendMapReports=new Map(campaigns.map(campaign=>{
     const reports=new Map(),unmapped=new Set();
@@ -599,7 +614,7 @@ function renderTrendAnalysis(){
     if(!campaignGroups.has(key))campaignGroups.set(key,{year:row.year,campaign:row.camp,rows:[]});
     campaignGroups.get(key).rows.push(row);
   });
-  const campaigns=[...campaignGroups.values()].sort((a,b)=>sortYear(a.year,b.year)||a.campaign.localeCompare(b.campaign));
+  const campaigns=[...campaignGroups.values()].sort(compareCampaigns);
   renderAnalysisTable('trend-campaign-counts',
     ['Year','Campaign','Reported','Resolved + partially','Not resolved'],
     campaigns.map(group=>{
@@ -627,7 +642,7 @@ function renderTrendAnalysis(){
   renderAnalysisTable('trend-repeated-ucs',
     ['District','Union Council','Campaigns','Campaigns with boycott reports','Report rows'],
     repeated.map(group=>{
-      const campaignNames=[...group.campaigns.values()].sort((a,b)=>sortYear(a.year,b.year)||a.name.localeCompare(b.name))
+      const campaignNames=[...group.campaigns.values()].sort(compareCampaigns)
         .map(item=>`${item.name} (${item.year})`).join('; ');
       return[group.district,group.uc,String(group.campaigns.size),campaignNames,fmt(group.reports)];
     }),[0,1,3]);
@@ -639,7 +654,7 @@ function renderTrendAnalysis(){
     districtCampaignGroups.get(key).rows.push(row);
   });
   const districtCampaigns=[...districtCampaignGroups.values()]
-    .sort((a,b)=>sortYear(a.year,b.year)||a.district.localeCompare(b.district)||a.campaign.localeCompare(b.campaign));
+    .sort((a,b)=>sortYear(a.year,b.year)||a.district.localeCompare(b.district)||compareCampaigns(a,b));
   renderAnalysisTable('trend-district-campaign',
     ['Year','District','Campaign','Reported','Resolved + partially','Not resolved','Target','Coverage','Still missed'],
     districtCampaigns.map(group=>{
