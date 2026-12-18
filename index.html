@@ -72,9 +72,13 @@ main{padding:22px clamp(12px,2vw,28px);max-width:1600px;margin:0 auto}
 .trend-chart{height:300px;padding:12px;position:relative}
 .analysis-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 12px}
 .analysis-toolbar p{margin:0;color:#58677D;font-size:12px}
-.analysis-toolbar label{display:flex;align-items:center;gap:8px;color:#35435B;font-size:12px;font-weight:700}
-.analysis-toolbar select{min-width:220px}
-.trend-map{height:560px}
+.trend-map-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:14px;padding:14px}
+.trend-map-card{min-width:0;overflow:hidden;border:1px solid #E1E7EF;border-radius:10px;background:#fff}
+.trend-map-card h3{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0;padding:9px 11px;color:#34435A;font-size:13px;border-bottom:1px solid #E7ECF2}
+.trend-map-card h3 span{color:#68768B;font-size:11px;font-weight:600;text-align:right}
+.trend-map-grid .trend-map{height:320px}
+.trend-map-legend{padding:10px 14px 0;color:#58677D;font-size:12px}
+.trend-map-legend b{color:#D63945}
 .trend-tall{max-height:500px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-bottom:16px}
 .card{position:relative;overflow:hidden;background:linear-gradient(145deg,#fff 42%,var(--accent-soft));padding:15px 14px 14px 18px;text-align:left;border:1px solid #E4EAF2;border-radius:12px;box-shadow:0 5px 16px rgba(31,51,82,.08);min-height:120px;transition:transform .16s,box-shadow .16s}
@@ -133,9 +137,8 @@ tfoot td{font-weight:750;border-top:2px solid var(--accent);position:sticky;bott
   .actions{grid-column:1/-1}
   .actions button{flex:1}
   .analysis-toolbar{align-items:flex-start;flex-direction:column}
-  .analysis-toolbar label{width:100%;align-items:flex-start;flex-direction:column}
-  .analysis-toolbar select{width:100%}
-  .trend-map{height:420px}
+  .trend-map-grid{grid-template-columns:1fr;padding:10px}
+  .trend-map-grid .trend-map{height:300px}
   main{padding:14px 10px}
   .sec>h3{font-size:18px}
   .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
@@ -233,7 +236,7 @@ const FIELDS={campaign:['campaign','round'],district:['districtname','district']
   actions:['actionsorefforts','actionsefforts','actions','efforts'],boycottActions:['whathasbeendonebycomnetsofar'],
   target:['target'],cov:['coverage','covered'],sna:['stillna'],sref:['stillref'],smiss:['finalstillmissed','stillmissed']};
 let all=[],cur=[],selectedSection='boycott',charts={},maps={},geo={},lk={},districtLabels={},districtBounds=new Map(),lastMapDistrict=null,GJ=null;
-let trendMap=null,trendMapLayer=null,trendMapReports=new Map();
+let trendMaps=new Map(),trendMapLayers=new Map(),trendMapReports=new Map(),trendMapUnmapped=new Map(),trendMapCampaigns=[],trendMapFeatureKeys=new Set(),trendMapFeaturesByUc=new Map(),trendDistrictBoundaries=null;
 Chart.register(ChartDataLabels);Chart.defaults.font.family='"Segoe UI",system-ui,sans-serif';Chart.defaults.color='#444';
 
 function mapHeaders(hs){
@@ -314,11 +317,9 @@ function trendHTML(){return `<section id="trendSection" class="sec sec-trend">
   <div class="panel"><h2>Year-wise campaign-wise reports and status</h2><div class="tw tall trend-tall"><table id="trend-campaign-counts"></table></div></div>
   <div class="panel"><h2>Year-wise campaign-wise target, coverage and still missed</h2><div class="tw tall trend-tall"><table id="trend-campaign-coverage"></table></div></div>
 </div>
-<div class="panel"><h2>Campaign-wise Union Council map</h2>
-  <div class="analysis-toolbar"><p>Red UCs have a reported boycott in the selected campaign. Dark lines show district boundaries.</p>
-    <label for="trendMapCampaign">Campaign<select id="trendMapCampaign"><option value="">All campaigns</option></select></label>
-  </div>
-  <div class="map trend-map" id="trend-map"></div>
+<div class="panel"><h2>Campaign-wise Union Council maps</h2>
+  <p class="trend-map-legend"><b>Red UCs</b> have a boycott report in that campaign; dark lines show district boundaries.</p>
+  <div id="trend-maps" class="trend-map-grid"></div>
 </div>
 <div class="panel"><h2>Repeated Union Councils across campaigns</h2><p class="trend-note">Only UCs with a boycott report in at least two distinct campaigns are listed.</p>
   <div class="tw tall trend-tall"><table id="trend-repeated-ucs"></table></div>
@@ -420,10 +421,10 @@ function selectSection(key){
   requestAnimationFrame(()=>{
     if(trendSelected){
       ['trend-year-counts','trend-year-coverage'].forEach(id=>charts[id]?.resize());
-      if(trendMap){
-        trendMap.invalidateSize({pan:false});
-        trendMap.fitBounds(trendMapLayer.getBounds(),{padding:[12,12]});
-      }
+      trendMaps.forEach((map,campaign)=>{
+        map.invalidateSize({pan:false});
+        map.fitBounds(trendMapLayers.get(campaign).getBounds(),{padding:[12,12]});
+      });
       return;
     }
     ['st','rs','ds'].forEach(suffix=>charts[`${key}-${suffix}`]?.resize());
@@ -461,48 +462,107 @@ function campaignIdentity(campaign,year){
     .replace(/july/g,'jul').replace(/june/g,'jun');
   return `${name}|${year}`;
 }
-function trendReportFor(feature){
-  return trendMapReports.get(`${feature._dk}|${feature._uk}`)||trendMapReports.get(`*|${feature._uk}`);
+function trendReportFor(campaign,feature){
+  const reports=trendMapReports.get(campaign);
+  return reports&&reports.get(`${feature._dk}|${feature._uk}`);
+}
+function trendMapStyle(campaign,feature){
+  return trendReportFor(campaign,feature)?
+    {fillColor:'#D63945',fillOpacity:.9,color:'#8E2430',weight:.7}:
+    {fillColor:'#F7FAFC',fillOpacity:.24,color:'#758399',weight:.35};
+}
+function trendMapLocationKey(row){
+  let district=norm(row.dist),uc=norm(row.uc);
+  if(district==='lakkimarwat')district='lakkimrwt';
+  if(district==='lakkimrwt'){
+    const aliases={takhtikhel:'thakhtikhel',paikashbettani:'piakashtbettani',salmankhel:'salamankhel'};
+    uc=aliases[uc]||uc;
+  }
+  const key=`${district}|${uc}`;
+  if(trendMapFeatureKeys.has(key))return key;
+  const sameName=trendMapFeaturesByUc.get(norm(row.uc))||[];
+  return sameName.length===1?`${sameName[0]._dk}|${sameName[0]._uk}`:null;
 }
 function initTrendMap(districtBoundaries){
-  const container=$('#trend-map');
+  const container=$('#trend-maps');
   if(!GJ||!districtBoundaries||!districtBoundaries.features){
-    container.innerHTML='<p class="msg">Could not load UC and district boundaries for the trend map.</p>';
+    container.innerHTML='<p class="msg">Could not load UC and district boundaries for the trend maps.</p>';
     return;
   }
-  trendMap=L.map(container,{zoomSnap:.25,attributionControl:false});
-  trendMapLayer=L.geoJSON(GJ,{
-    style:feature=>trendReportFor(feature)?
-      {fillColor:'#D63945',fillOpacity:.9,color:'#8E2430',weight:.7}:
-      {fillColor:'#F7FAFC',fillOpacity:.24,color:'#758399',weight:.35},
-    onEachFeature:(feature,layer)=>layer.bindTooltip(()=>{
-      const report=trendReportFor(feature);
-      return `<b>${esc(feature._uc||'UC')}</b>${feature._d?' ('+esc(feature._d)+')':''}<br>`+
-        (report?`Boycott reported (${fmt(report.count)} report${report.count===1?'':'s'})`:'No boycott report in the selected campaign');
-    },{sticky:true})
-  }).addTo(trendMap);
-  L.geoJSON(districtBoundaries,{style:{color:'#111',weight:3,opacity:1,fill:false},interactive:false}).addTo(trendMap);
-  const legend=L.control({position:'bottomleft'});
-  legend.onAdd=()=>{
-    const element=L.DomUtil.create('div','legend');
-    element.innerHTML='<i style="background:#D63945"></i>Boycott reported<br><i style="background:#F7FAFC"></i>No report';
-    return element;
-  };
-  legend.addTo(trendMap);
-  trendMap.fitBounds(trendMapLayer.getBounds(),{padding:[12,12]});
-}
-function renderTrendMap(rows){
-  const campaignSelect=$('#trendMapCampaign');
-  if(!campaignSelect||!trendMapLayer)return;
-  const campaign=campaignSelect.value;
-  trendMapReports=new Map();
-  rows.filter(r=>r.sec==='boycott'&&(!campaign||r.camp===campaign)).forEach(r=>{
-    const key=`${norm(r.dist)}|${norm(r.uc)}`,report=trendMapReports.get(key)||{count:0};
-    report.count++;trendMapReports.set(key,report);
+  trendDistrictBoundaries=districtBoundaries;
+  trendMapFeatureKeys=new Set();
+  trendMapFeaturesByUc=new Map();
+  GJ.features.forEach(feature=>{
+    const key=`${feature._dk}|${feature._uk}`;
+    trendMapFeatureKeys.add(key);
+    if(!trendMapFeaturesByUc.has(feature._uk))trendMapFeaturesByUc.set(feature._uk,[]);
+    trendMapFeaturesByUc.get(feature._uk).push(feature);
   });
-  trendMapLayer.setStyle(feature=>trendReportFor(feature)?
-    {fillColor:'#D63945',fillOpacity:.9,color:'#8E2430',weight:.7}:
-    {fillColor:'#F7FAFC',fillOpacity:.24,color:'#758399',weight:.35});
+}
+function renderTrendMaps(rows){
+  const container=$('#trend-maps');
+  if(!GJ||!trendDistrictBoundaries){
+    container.innerHTML='<p class="msg">Could not load UC and district boundaries for the trend maps.</p>';
+    return;
+  }
+  const grouped=new Map();
+  rows.filter(row=>row.sec==='boycott').forEach(row=>{
+    if(!grouped.has(row.camp))grouped.set(row.camp,[]);
+    grouped.get(row.camp).push(row);
+  });
+  const campaigns=[...grouped.keys()].sort((a,b)=>a.localeCompare(b));
+  const unmappedByCampaign=new Map();
+  trendMapReports=new Map(campaigns.map(campaign=>{
+    const reports=new Map(),unmapped=new Set();
+    grouped.get(campaign).forEach(row=>{
+      if(!row.uc||norm(row.uc)==='notstated')return;
+      const key=trendMapLocationKey(row);
+      if(!key){unmapped.add(`${norm(row.dist)}|${norm(row.uc)}`);return}
+      const report=reports.get(key)||{count:0};
+      report.count++;reports.set(key,report);
+    });
+    unmappedByCampaign.set(campaign,unmapped.size);
+    return[campaign,reports];
+  }));
+  trendMapUnmapped=unmappedByCampaign;
+  const campaignListChanged=campaigns.length!==trendMapCampaigns.length||
+    campaigns.some((campaign,index)=>campaign!==trendMapCampaigns[index]);
+  if(!campaigns.length&&!campaignListChanged){
+    container.innerHTML='<p class="msg">No boycott campaigns match the selected filters.</p>';
+    return;
+  }
+  if(campaignListChanged){
+    trendMaps.forEach(map=>map.remove());
+    trendMaps.clear();trendMapLayers.clear();
+    trendMapCampaigns=campaigns;
+    container.innerHTML=campaigns.map((campaign,index)=>
+      `<div class="trend-map-card"><h3>${esc(campaign)}<span>${fmt(trendMapReports.get(campaign).size)} UCs highlighted`+
+      `${trendMapUnmapped.get(campaign)?` · ${fmt(trendMapUnmapped.get(campaign))} not on map`:''}</span></h3>`+
+      `<div class="trend-map" id="trend-map-${index}"></div></div>`).join('')||
+      '<p class="msg">No boycott campaigns match the selected filters.</p>';
+    campaigns.forEach((campaign,index)=>{
+      const map=L.map($('#trend-map-'+index),{zoomSnap:.25,attributionControl:false,preferCanvas:true});
+      const layer=L.geoJSON(GJ,{
+        style:feature=>trendMapStyle(campaign,feature),
+        onEachFeature:(feature,shape)=>shape.bindTooltip(()=>{
+          const report=trendReportFor(campaign,feature);
+          return `<b>${esc(feature._uc||'UC')}</b>${feature._d?' ('+esc(feature._d)+')':''}<br>`+
+            (report?`Boycott reported (${fmt(report.count)} report${report.count===1?'':'s'})`:'No boycott report in this campaign');
+        },{sticky:true})
+      }).addTo(map);
+      L.geoJSON(trendDistrictBoundaries,{style:{color:'#111',weight:3,opacity:1,fill:false},interactive:false}).addTo(map);
+      map.fitBounds(layer.getBounds(),{padding:[12,12]});
+      trendMaps.set(campaign,map);trendMapLayers.set(campaign,layer);
+    });
+    return;
+  }
+  campaigns.forEach(campaign=>{
+    const index=trendMapCampaigns.indexOf(campaign);
+    $(`#trend-map-${index}`).parentElement.querySelector('h3 span').textContent=
+      `${fmt(trendMapReports.get(campaign).size)} UCs highlighted`+
+      `${trendMapUnmapped.get(campaign)?` · ${fmt(trendMapUnmapped.get(campaign))} not on map`:''}`;
+    trendMapLayers.get(campaign).setStyle(feature=>trendMapStyle(campaign,feature));
+  });
 }
 function renderTrendAnalysis(){
   const rows=cur.filter(r=>r.sec==='boycott');
@@ -588,12 +648,7 @@ function renderTrendAnalysis(){
         fmt(metrics.target),fmt(metrics.coverage),fmt(metrics.missed)];
     }),[0,1,2]);
 
-  const campaignSelect=$('#trendMapCampaign'),previousCampaign=campaignSelect.value;
-  const availableCampaigns=[...new Set(rows.map(row=>row.camp).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
-  campaignSelect.innerHTML='<option value="">All campaigns</option>'+availableCampaigns
-    .map(campaign=>`<option value="${esc(campaign)}">${esc(campaign)}</option>`).join('');
-  campaignSelect.value=availableCampaigns.includes(previousCampaign)?previousCampaign:'';
-  renderTrendMap(rows);
+  renderTrendMaps(rows);
 }
 
 // ---------- map ----------
@@ -662,9 +717,6 @@ $('#sectionNav').addEventListener('click',event=>{
   if(!button)return;
   selectSection(button.dataset.section);
   if(isMobileSidebar())closeMobileSidebar();
-});
-$('#main').addEventListener('change',event=>{
-  if(event.target.id==='trendMapCampaign')renderTrendMap(cur.filter(row=>row.sec==='boycott'));
 });
 sidebarBackdrop.addEventListener('click',closeMobileSidebar);
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMobileSidebar()});
