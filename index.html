@@ -15,6 +15,35 @@
 :root{--navy:#17315B;--bg:#F3F6FB;--text:#202B3C;--muted:#65738A}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);font:14px/1.45 "Segoe UI",system-ui,sans-serif;color:var(--text)}
+.app-shell{display:flex;min-height:100vh}
+.sidebar{position:sticky;top:0;flex:0 0 250px;width:250px;height:100vh;overflow-y:auto;padding:72px 14px 20px;background:linear-gradient(180deg,#172D55,#101D38);color:#fff;transition:width .2s,flex-basis .2s;z-index:10}
+.sidebar-brand{display:flex;align-items:center;gap:11px;padding:0 8px;margin-bottom:32px}
+.brand-mark{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#F4B942,#F08A5D);color:#162749;font-size:21px;font-weight:900;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+.brand-copy{display:flex;flex-direction:column;gap:2px;white-space:nowrap}
+.brand-copy strong{font-size:13px;letter-spacing:1px}
+.brand-copy small{color:#AFC3DE;font-size:9px;letter-spacing:.8px}
+.sidebar-caption{padding:0 12px;margin:0 0 10px;color:#91A7C6;font-size:10px;font-weight:800;letter-spacing:1.4px}
+.section-nav{display:grid;gap:7px}
+.nav-item{display:flex;align-items:center;gap:12px;width:100%;padding:10px;border:1px solid transparent;border-radius:10px;background:transparent;color:#D8E3F2;text-align:left;box-shadow:none}
+.nav-item:hover:not(:disabled){transform:none;background:rgba(255,255,255,.09);box-shadow:none}
+.nav-item[aria-current="page"]{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.15);color:#fff;box-shadow:inset 3px 0 #F4B942}
+.nav-icon{display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;border-radius:9px;background:rgba(255,255,255,.13);color:#fff;font-size:13px;font-weight:800}
+.nav-item[data-section="boycott"] .nav-icon{background:#B84D3A}
+.nav-item[data-section="security"] .nav-icon{background:#4D5DC1}
+.nav-item[data-section="other"] .nav-icon{background:#117568}
+.nav-label{font-size:13px;font-weight:650;white-space:nowrap}
+.sidebar-foot{position:absolute;right:14px;bottom:18px;left:14px;padding:12px;border-top:1px solid rgba(255,255,255,.13);color:#9DB0CA;font-size:11px;line-height:1.5}
+.menu-toggle{position:fixed;top:14px;left:14px;z-index:120;display:grid;place-items:center;width:42px;height:42px;padding:0;border:1px solid rgba(255,255,255,.2);border-radius:11px;background:rgba(255,255,255,.1);color:#fff;box-shadow:none}
+.menu-toggle:hover:not(:disabled){background:rgba(255,255,255,.2);box-shadow:none;transform:none}
+.hamburger{display:grid;gap:4px;width:19px}
+.hamburger i{display:block;width:100%;height:2px;border-radius:2px;background:currentColor}
+.sidebar-backdrop{display:none}
+.sidebar-backdrop[hidden]{display:none!important}
+.workspace{flex:1;min-width:0}
+.app-shell.sidebar-collapsed .sidebar{flex-basis:72px;width:72px;padding-right:9px;padding-left:9px}
+.app-shell.sidebar-collapsed .brand-copy,.app-shell.sidebar-collapsed .sidebar-caption,.app-shell.sidebar-collapsed .nav-label,.app-shell.sidebar-collapsed .sidebar-foot{display:none}
+.app-shell.sidebar-collapsed .sidebar-brand{justify-content:center;padding:0;margin-bottom:30px}
+.app-shell.sidebar-collapsed .nav-item{justify-content:center;padding:8px}
 header{background:linear-gradient(115deg,#11234A 0%,#164A70 62%,#0B8588 100%);color:#fff;padding:20px clamp(16px,3vw,40px) 12px;border-bottom:4px solid #F4B942;box-shadow:0 8px 24px rgba(20,42,76,.16)}
 h1{margin:0;font-size:clamp(23px,2.6vw,32px);color:#fff;font-weight:800;line-height:1.16;letter-spacing:-.3px}
 .subt{margin:5px 0 12px;font-size:16px;color:#D9E7F5;font-weight:600}
@@ -67,8 +96,22 @@ tfoot td{font-weight:750;border-top:2px solid var(--accent);position:sticky;bott
 .dlab span{position:absolute;transform:translate(-50%,-50%);font-size:10px;font-weight:700;color:#222;text-shadow:0 0 3px #fff,0 0 3px #fff;white-space:nowrap;pointer-events:none}
 #err{background:#FFF0F0;border:1px solid #E5A0A0;border-radius:10px;padding:12px;margin:16px 20px;display:none}
 @media(max-width:900px){.two{grid-template-columns:1fr}}
+@media(max-width:760px){
+  .app-shell{display:block}
+  .sidebar,.app-shell.sidebar-collapsed .sidebar{position:fixed;inset:0 auto 0 0;z-index:110;flex:none;width:270px;height:100vh;padding:72px 14px 20px;transform:translateX(-100%);transition:transform .22s}
+  .app-shell.mobile-nav-open .sidebar{transform:translateX(0)}
+  .app-shell.sidebar-collapsed .brand-copy{display:flex}
+  .app-shell.sidebar-collapsed .sidebar-caption,.app-shell.sidebar-collapsed .nav-label,.app-shell.sidebar-collapsed .sidebar-foot{display:block}
+  .app-shell.sidebar-collapsed .sidebar-brand{justify-content:flex-start;padding:0 8px}
+  .app-shell.sidebar-collapsed .nav-item{justify-content:flex-start;padding:10px}
+  .sidebar-backdrop{position:fixed;inset:0;z-index:100;border:0;border-radius:0;padding:0;background:rgba(9,20,40,.5);cursor:default}
+  .app-shell.mobile-nav-open .sidebar-backdrop{display:block}
+  .sidebar-backdrop:hover:not(:disabled){background:rgba(9,20,40,.5);box-shadow:none;transform:none}
+  .menu-toggle{top:12px;left:12px}
+  header{padding-left:66px}
+}
 @media(max-width:640px){
-  header{padding:18px 14px 11px}
+  header{padding:18px 14px 11px 66px}
   h1{font-size:24px}
   .subt{font-size:14px}
   .filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:10px}
@@ -87,6 +130,31 @@ tfoot td{font-weight:750;border-top:2px solid var(--accent);position:sticky;bott
 </style>
 </head>
 <body>
+<div class="app-shell" id="appShell">
+  <button type="button" class="menu-toggle" id="sidebarToggle" aria-label="Collapse section menu" aria-controls="sectionSidebar" aria-expanded="true">
+    <span class="hamburger" aria-hidden="true"><i></i><i></i><i></i></span>
+  </button>
+  <aside class="sidebar" id="sectionSidebar" aria-label="Dashboard sections">
+    <div class="sidebar-brand">
+      <span class="brand-mark">L</span>
+      <span class="brand-copy"><strong>LEFTOVERS</strong><small>CAMPAIGN DASHBOARD</small></span>
+    </div>
+    <div class="sidebar-caption">SECTIONS</div>
+    <nav class="section-nav" id="sectionNav" aria-label="Dashboard sections">
+      <button type="button" class="nav-item" data-section="boycott" title="Boycott" aria-label="Boycott" aria-current="page">
+        <span class="nav-icon">B</span><span class="nav-label">Boycott</span>
+      </button>
+      <button type="button" class="nav-item" data-section="security" title="Security" aria-label="Security">
+        <span class="nav-icon">S</span><span class="nav-label">Security</span>
+      </button>
+      <button type="button" class="nav-item" data-section="other" title="Other &amp; HR" aria-label="Other and HR">
+        <span class="nav-icon">O</span><span class="nav-label">Other &amp; HR</span>
+      </button>
+    </nav>
+    <div class="sidebar-foot">Select a section to focus the dashboard.</div>
+  </aside>
+  <button type="button" class="sidebar-backdrop" id="sidebarBackdrop" aria-label="Close section menu" hidden></button>
+  <div class="workspace">
 <header>
   <h1>Leftover due to Boycotts, Security and Any other Reason</h1>
   <p class="subt">Intra Campaign Phase</p>
@@ -104,6 +172,8 @@ tfoot td{font-weight:750;border-top:2px solid var(--accent);position:sticky;bott
 </header>
 <div id="err"></div>
 <main id="main"></main>
+</div>
+</div>
 
 <script>
 // DATA SOURCE: Google Sheet "published CSV" link. UC and district boundaries: local map files.
@@ -142,7 +212,7 @@ const FIELDS={campaign:['campaign','round'],district:['districtname','district']
   detail:['reasonindetail','boycottreasonindetail','reasondetail','detail'],
   actions:['actionsorefforts','actionsefforts','actions','efforts'],boycottActions:['whathasbeendonebycomnetsofar'],
   target:['target'],cov:['coverage','covered'],sna:['stillna'],sref:['stillref'],smiss:['finalstillmissed','stillmissed']};
-let all=[],cur=[],charts={},maps={},geo={},lk={},districtLabels={},districtBounds=new Map(),lastMapDistrict=null,GJ=null;
+let all=[],cur=[],selectedSection='boycott',charts={},maps={},geo={},lk={},districtLabels={},districtBounds=new Map(),lastMapDistrict=null,GJ=null;
 Chart.register(ChartDataLabels);Chart.defaults.font.family='"Segoe UI",system-ui,sans-serif';Chart.defaults.color='#444';
 
 function mapHeaders(hs){
@@ -190,7 +260,7 @@ Promise.all([
   ['fc','fd','fs','fr'].forEach(i=>$('#'+i).onchange=render);
   const ucObject=topology&&topology.objects&&topology.objects['UC_Wise Shpape File'];
   GJ=ucObject?prep(topojson.feature(topology,ucObject)):null;
-  initMaps(districtBoundaries);$('#exportPptBtn').disabled=false;render();
+  initMaps(districtBoundaries);$('#exportPptBtn').disabled=false;render();selectSection(selectedSection);
 }).catch(error=>{$('#err').style.display='block';$('#err').textContent='Could not load dashboard data: '+(error&&error.message?error.message:'Unknown error.');$('#cnt').textContent=''});
 
 function secHTML(s){const k=s.k;return `<section class="sec sec-${k}"><h3>${s.t}</h3>
@@ -276,6 +346,27 @@ function renderSec(s,rows){
   }
 }
 
+function selectSection(key){
+  const section=SEC.find(item=>item.k===key);
+  if(!section)return;
+  selectedSection=key;
+  document.querySelectorAll('.sec').forEach(el=>{el.hidden=!el.classList.contains('sec-'+key)});
+  document.querySelectorAll('.nav-item[data-section]').forEach(button=>{
+    if(button.dataset.section===key)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  });
+  if(all.length)renderSec(section,cur.filter(row=>row.sec===key));
+  requestAnimationFrame(()=>{
+    ['st','rs','ds'].forEach(suffix=>charts[`${key}-${suffix}`]?.resize());
+    const map=maps[key];
+    if(map){
+      map.invalidateSize({pan:false});
+      const district=$('#fd').value,bounds=district?districtBounds.get(norm(district)):null;
+      map.fitBounds(bounds||geo[key].getBounds(),bounds?{padding:[12,12],maxZoom:10}:undefined);
+    }
+  });
+}
+
 // ---------- map ----------
 function pick(p,c){const K=Object.keys(p).map(x=>[x,norm(x)]);for(const n of c){const h=K.find(x=>x[1]===n);if(h&&p[h[0]]!=null&&p[h[0]]!=='')return String(p[h[0]])}return''}
 function prep(gj){
@@ -316,6 +407,40 @@ function initMaps(districtBoundaries){
 
 $('#refreshBtn').addEventListener('click',()=>window.location.reload());
 $('#exportPptBtn').addEventListener('click',exportPowerPoint);
+const appShell=$('#appShell'),sidebarToggle=$('#sidebarToggle'),sidebarBackdrop=$('#sidebarBackdrop');
+const isMobileSidebar=()=>window.matchMedia('(max-width:760px)').matches;
+const updateSidebarToggle=()=>{
+  const mobile=isMobileSidebar(),open=mobile?appShell.classList.contains('mobile-nav-open'):!appShell.classList.contains('sidebar-collapsed');
+  sidebarToggle.setAttribute('aria-expanded',String(open));
+  sidebarToggle.setAttribute('aria-label',mobile?(open?'Close section menu':'Open section menu'):(open?'Collapse section menu':'Expand section menu'));
+};
+const closeMobileSidebar=()=>{
+  appShell.classList.remove('mobile-nav-open');
+  sidebarBackdrop.hidden=true;
+  updateSidebarToggle();
+};
+sidebarToggle.addEventListener('click',()=>{
+  if(isMobileSidebar()){
+    const open=appShell.classList.toggle('mobile-nav-open');
+    sidebarBackdrop.hidden=!open;
+  }else{
+    appShell.classList.toggle('sidebar-collapsed');
+  }
+  updateSidebarToggle();
+});
+$('#sectionNav').addEventListener('click',event=>{
+  const button=event.target.closest('.nav-item[data-section]');
+  if(!button)return;
+  selectSection(button.dataset.section);
+  if(isMobileSidebar())closeMobileSidebar();
+});
+sidebarBackdrop.addEventListener('click',closeMobileSidebar);
+document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMobileSidebar()});
+window.addEventListener('resize',()=>{
+  if(!isMobileSidebar())closeMobileSidebar();
+  else updateSidebarToggle();
+});
+updateSidebarToggle();
 
 async function exportPowerPoint(){
   const button=$('#exportPptBtn');
