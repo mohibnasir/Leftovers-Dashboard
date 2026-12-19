@@ -235,7 +235,7 @@ const FIELDS={campaign:['campaign','round'],district:['districtname','district']
   reason:['leftoverreason','reasonforleftover','leftoverdueto','reasontype','reasoncategory','leftover','reason'],boycottReason:['forboycottspecifythereason'],
   detail:['reasonindetail','boycottreasonindetail','reasondetail','detail'],
   actions:['actionsorefforts','actionsefforts','actions','efforts'],boycottActions:['whathasbeendonebycomnetsofar'],
-  target:['target'],cov:['coverage','covered'],sna:['stillna'],sref:['stillref'],smiss:['finalstillmissed','stillmissed']};
+  target:['target'],cov:['coverage','covered'],sna:['stillna'],sref:['stillref'],smiss:['stillleftover','finalstillmissed','stillmissed','finalstill']};
 let all=[],cur=[],selectedSection='boycott',charts={},maps={},geo={},lk={},districtLabels={},districtBounds=new Map(),lastMapDistrict=null,GJ=null;
 let trendMaps=new Map(),trendMapLayers=new Map(),trendMapReports=new Map(),trendMapUnmapped=new Map(),trendMapCampaigns=[],trendMapFeatureKeys=new Set(),trendMapFeaturesByUc=new Map(),trendDistrictBoundaries=null;
 Chart.register(ChartDataLabels);Chart.defaults.font.family='"Segoe UI",system-ui,sans-serif';Chart.defaults.color='#444';
@@ -250,6 +250,7 @@ function mapHeaders(hs){
   }
   return out;
 }
+const isStillMissedHeader=value=>/(?:stillleftover|finalstillmissed|stillmissed|finalstill)/.test(norm(value));
 function normStatus(s){
   s=String(s||'').trim();const l=s.toLowerCase();
   return /not|unresolv/.test(l)?'Not Resolved':/partial/.test(l)?'Partially Resolved':/resolv/.test(l)?'Resolved':(s||'Not stated');
@@ -285,14 +286,18 @@ const loadCampaignSheet=async sheet=>{
   const parsed=Papa.parse(decode(await response.arrayBuffer()),{header:true,skipEmptyLines:'greedy',transformHeader:h=>h.trim()});
   const M=mapHeaders(parsed.meta.fields),missing=['district','status','reason'].filter(field=>!M[field]);
   if(missing.length)throw new Error(`Campaign tab "${sheet.name}" is missing required columns: ${missing.join(', ')}.`);
+  const columnU=parsed.meta.fields[20]||'';
+  // Legacy backup tabs keep this metric under "Final still"; their Column U is unrelated.
+  const missedField=isStillMissedHeader(columnU)?columnU:M.smiss;
+  if(!missedField)throw new Error(`Campaign tab "${sheet.name}" has no Column U "Still Leftover" or recognized legacy final-still column.`);
   const g=(row,field)=>M[field]?String(row[M[field]]??'').trim():'';
   return parsed.data.map(row=>{
     const t=num(g(row,'target')),c=num(g(row,'cov')),record={camp:g(row,'campaign')||sheet.name,dist:g(row,'district'),
       uc:g(row,'uc')||'Not stated',status:normStatus(g(row,'status')),reason:g(row,'reason')||'Not stated',
       boycottReason:g(row,'boycottReason')||'Not stated',detail:g(row,'detail')||'Not stated',
-      act:g(row,'actions'),boycottAct:g(row,'boycottActions'),t,c,na:num(g(row,'sna')),rf:num(g(row,'sref'))};
+      act:g(row,'actions'),boycottAct:g(row,'boycottActions'),t,c,na:num(g(row,'sna')),rf:num(g(row,'sref')),ms:num(row[missedField])};
     record.year=campaignYear(record.camp,sheet.name);
-    record.ms=M.smiss?num(g(row,'smiss')):Math.max(0,t-c);record.sec=secOf(record.reason);return record;
+    record.sec=secOf(record.reason);return record;
   }).filter(record=>record.dist);
 };
 
@@ -320,7 +325,7 @@ function secHTML(s){const k=s.k;return `<section class="sec sec-${k}"><h3>${s.t}
 <div class="panel"><h2>District wise summary</h2><div class="tw tall"><table id="${k}-tab"></table></div></div></div>
 <div class="three"><div class="panel"><h2>Status</h2><div class="box"><canvas id="${k}-st"></canvas></div></div>
 <div class="panel"><h2>Reason in detail</h2><div class="box"><canvas id="${k}-rs"></canvas></div></div>
-<div class="panel"><h2>District wise target, covered and still missed</h2><div class="box" id="${k}-dbox"><canvas id="${k}-ds"></canvas></div></div></div>
+<div class="panel"><h2>District wise target, covered and Still Leftover</h2><div class="box" id="${k}-dbox"><canvas id="${k}-ds"></canvas></div></div></div>
 <div class="panel"><h2>Detailed list</h2><div class="tw tall"><table id="${k}-det"></table></div></div></section>`}
 
 function trendHTML(){return `<section id="trendSection" class="sec sec-trend">
@@ -328,12 +333,12 @@ function trendHTML(){return `<section id="trendSection" class="sec sec-trend">
 <p class="trend-note">Historical boycott analysis follows the Year, Campaign, District, Status and Leftover Reason filters above.</p>
 <div class="trend-chart-grid">
   <div class="panel"><h2>Year-wise reported, resolved + partially resolved, and not resolved</h2><div class="trend-chart"><canvas id="trend-year-counts" aria-label="Boycott report counts by year"></canvas></div></div>
-  <div class="panel"><h2>Year-wise target, coverage and still missed</h2><div class="trend-chart"><canvas id="trend-year-coverage" aria-label="Target, coverage and still missed by year"></canvas></div></div>
+  <div class="panel"><h2>Year-wise target, coverage and Still Leftover</h2><div class="trend-chart"><canvas id="trend-year-coverage" aria-label="Target, coverage and Still Leftover by year"></canvas></div></div>
 </div>
 <div class="panel"><h2>Year-wise boycott totals</h2><div class="tw tall trend-tall"><table id="trend-year-table"></table></div></div>
 <div class="trend-chart-grid">
   <div class="panel"><h2>Year-wise campaign-wise reports and status</h2><div class="tw tall trend-tall"><table id="trend-campaign-counts"></table></div></div>
-  <div class="panel"><h2>Year-wise campaign-wise target, coverage and still missed</h2><div class="tw tall trend-tall"><table id="trend-campaign-coverage"></table></div></div>
+  <div class="panel"><h2>Year-wise campaign-wise target, coverage and Still Leftover</h2><div class="tw tall trend-tall"><table id="trend-campaign-coverage"></table></div></div>
 </div>
 <div class="panel"><h2>Campaign-wise Union Council maps</h2>
   <p class="trend-map-legend"><b>Red UCs</b> have a boycott report in that campaign; dark lines show district boundaries.</p>
@@ -381,7 +386,7 @@ function renderSec(s,rows){
     cd('Districts / Union Councils reported',fmt(new Set(rows.map(r=>r.dist)).size)+' / '+fmt(new Set(rows.map(r=>r.dist+'|'+r.uc)).size))+
     cd('Reported '+s.w,fmt(rows.length),'Total target: '+fmt(S('t')))+
     cd('Resolved + Partially resolved '+s.w,fmt(ok.length)+' ('+resolvedRate+'%)','Coverage: '+fmt(resolvedCoverage)+' ('+coverageRate+'% of target)')+
-    cd('Not resolved '+s.w,fmt(nr.length),'Final still missed: '+fmt(S('ms')));
+    cd('Not resolved '+s.w,fmt(nr.length),'Final Still Leftover: '+fmt(S('ms')));
   // district table
   const dm=new Map();
   rows.forEach(r=>{let d=dm.get(r.dist);if(!d)dm.set(r.dist,d={ucs:new Set(),n:0,res:0,par:0,nr:0,t:0,c:0,nr2:0,ms:0});
@@ -390,7 +395,7 @@ function renderSec(s,rows){
   const dl=[...dm].sort((a,b)=>b[1].n-a[1].n),tot={ucs:new Set(rows.map(r=>r.dist+'|'+r.uc)).size,n:rows.length,res:0,par:0,nr:0,t:0,c:0,nr2:0,ms:0};
   dl.forEach(([,d])=>['res','par','nr','t','c','nr2','ms'].forEach(f=>tot[f]+=d[f]));
   const tr=(a,b)=>`<td>${fmt(b.ucs.size??b.ucs)}</td>`+['n','res','par','nr','t','c','nr2','ms'].map(f=>`<td>${fmt(b[f])}</td>`).join('');
-  $('#'+k+'-tab').innerHTML=`<thead><tr><th class="l">S.No</th><th class="l">District Name</th><th># of UCs</th><th>Reported</th><th>Resolved</th><th>Partially Resolved</th><th>Not Resolved</th><th>Target</th><th>Coverage</th><th>Still NA+Ref</th><th>Still Missed</th></tr></thead>
+  $('#'+k+'-tab').innerHTML=`<thead><tr><th class="l">S.No</th><th class="l">District Name</th><th># of UCs</th><th>Reported</th><th>Resolved</th><th>Partially Resolved</th><th>Not Resolved</th><th>Target</th><th>Coverage</th><th>Still NA+Ref</th><th>Still Leftover</th></tr></thead>
     <tbody>${dl.map(([n,d],i)=>`<tr><td class="l">${i+1}</td><td class="l">${esc(n)}</td>${tr(0,d)}</tr>`).join('')}</tbody>
     <tfoot><tr><td class="l"></td><td class="l">Total</td>${tr(0,tot)}</tr></tfoot>`;
   // charts
@@ -401,7 +406,7 @@ function renderSec(s,rows){
     {ticks:{maxRotation:60,callback(v){const l=this.getLabelForValue(v);return l.length>16?l.slice(0,15)+'…':l}},tt:{title:i=>i[0].label}});
   const dd=[...dm].sort((a,b)=>b[1].t-a[1].t).slice(0,40);
   $('#'+k+'-dbox').style.height=Math.max(330,dd.length*28+90)+'px';
-  mk(k+'-ds','bar',dd.map(x=>x[0]),[{label:'Target',backgroundColor:'#118DFF',data:dd.map(x=>x[1].t)},{label:'Covered',backgroundColor:'#2E9E4F',data:dd.map(x=>x[1].c)},{label:'Still missed',backgroundColor:'#7A1F2B',data:dd.map(x=>x[1].ms)}],{h:true,st:true});
+  mk(k+'-ds','bar',dd.map(x=>x[0]),[{label:'Target',backgroundColor:'#118DFF',data:dd.map(x=>x[1].t)},{label:'Covered',backgroundColor:'#2E9E4F',data:dd.map(x=>x[1].c)},{label:'Still Leftover',backgroundColor:'#7A1F2B',data:dd.map(x=>x[1].ms)}],{h:true,st:true});
   // detail list
   const sorted=[...rows].sort((a,b)=>a.dist.localeCompare(b.dist)||a.uc.localeCompare(b.uc));
   const reasonHeader=k==='boycott'?'<th class="l">Reason in detail</th>':'';
@@ -409,7 +414,7 @@ function renderSec(s,rows){
   const actionHeader=k==='boycott'?'<th class="l">Actions / Efforts for resolution</th>':'';
   const actionCell=r=>k==='boycott'?`<td class="l w">${esc(r.boycottAct)}</td>`:'';
   const columnCount=k==='boycott'?10:8;
-  $('#'+k+'-det').innerHTML=`<thead><tr><th class="l">District Name</th><th class="l">UC Name</th>${reasonHeader}<th class="l">Status</th>${actionHeader}<th>Target</th><th>Coverage</th><th>Still NA</th><th>Still Ref</th><th>Still Missed</th></tr></thead><tbody>${
+  $('#'+k+'-det').innerHTML=`<thead><tr><th class="l">District Name</th><th class="l">UC Name</th>${reasonHeader}<th class="l">Status</th>${actionHeader}<th>Target</th><th>Coverage</th><th>Still NA</th><th>Still Ref</th><th>Still Leftover</th></tr></thead><tbody>${
     sorted.map(r=>`<tr><td class="l">${esc(r.dist)}</td><td class="l">${esc(r.uc)}</td>${reasonCell(r)}<td class="l"><span class="pill" style="background:${COL[r.status]||'#888'}">${esc(r.status)}</span></td>${actionCell(r)}<td>${fmt(r.t)}</td><td>${fmt(r.c)}</td><td>${fmt(r.na)}</td><td>${fmt(r.rf)}</td><td>${fmt(r.ms)}</td></tr>`).join('')||`<tr><td class="l" colspan="${columnCount}">No records.</td></tr>`}</tbody>`;
   // map
   lk[k]=lookup(rows);geo[k]&&geo[k].setStyle(sty(k));
@@ -604,10 +609,10 @@ function renderTrendAnalysis(){
   mk('trend-year-coverage','bar',yearStats.map(item=>item.year),[
     {label:'Target',backgroundColor:'#6272D8',data:yearStats.map(item=>item.metrics.target)},
     {label:'Coverage',backgroundColor:'#159A73',data:yearStats.map(item=>item.metrics.coverage)},
-    {label:'Still missed',backgroundColor:'#E09F3E',data:yearStats.map(item=>item.metrics.missed)}
+    {label:'Still Leftover',backgroundColor:'#E09F3E',data:yearStats.map(item=>item.metrics.missed)}
   ]);
   renderAnalysisTable('trend-year-table',
-    ['Year','Reported','Resolved + partially','Not resolved','Target','Coverage','Still missed'],
+    ['Year','Reported','Resolved + partially','Not resolved','Target','Coverage','Still Leftover'],
     yearStats.map(({year,metrics})=>[year,fmt(metrics.reported),fmt(metrics.resolved),fmt(metrics.notResolved),
       fmt(metrics.target),fmt(metrics.coverage),fmt(metrics.missed)]),[0]);
 
@@ -625,7 +630,7 @@ function renderTrendAnalysis(){
       return[group.year,group.campaign,fmt(metrics.reported),fmt(metrics.resolved),fmt(metrics.notResolved)];
     }),[0,1]);
   renderAnalysisTable('trend-campaign-coverage',
-    ['Year','Campaign','Target','Coverage','Still missed'],
+    ['Year','Campaign','Target','Coverage','Still Leftover'],
     campaigns.map(group=>{
       const metrics=trendMetrics(group.rows);
       return[group.year,group.campaign,fmt(metrics.target),fmt(metrics.coverage),fmt(metrics.missed)];
@@ -659,7 +664,7 @@ function renderTrendAnalysis(){
   const districtCampaigns=[...districtCampaignGroups.values()]
     .sort((a,b)=>sortYear(a.year,b.year)||a.district.localeCompare(b.district)||compareCampaigns(a,b));
   renderAnalysisTable('trend-district-campaign',
-    ['Year','District','Campaign','Reported','Resolved + partially','Not resolved','Target','Coverage','Still missed'],
+    ['Year','District','Campaign','Reported','Resolved + partially','Not resolved','Target','Coverage','Still Leftover'],
     districtCampaigns.map(group=>{
       const metrics=trendMetrics(group.rows);
       return[group.year,group.district,group.campaign,fmt(metrics.reported),fmt(metrics.resolved),fmt(metrics.notResolved),
@@ -697,7 +702,7 @@ function initMaps(districtBoundaries){
     const m=L.map(el,{zoomSnap:.25,attributionControl:false});maps[s.k]=m;
     const lg=L.control({position:'bottomleft'});
     lg.onAdd=()=>{const d=L.DomUtil.create('div','legend');d.innerHTML=[['Resolved','#2E9E4F'],['Partially Resolved','#F28C28'],['Not Resolved','#7A1F2B'],['Not reported','#fff']].map(([t,c])=>`<i style="background:${c}"></i>${t}`).join('<br>');return d};lg.addTo(m);
-    geo[s.k]=L.geoJSON(GJ,{style:sty(s.k),onEachFeature:(f,l)=>l.bindTooltip(()=>{const e=ent(s.k,f);return `<b>${esc(f._uc||'UC')}</b>${f._d?' ('+esc(f._d)+')':''}<br>`+(e?`${esc(e.status)}<br>Target ${fmt(e.t)}, still missed ${fmt(e.ms)}`:'No report')},{sticky:true})}).addTo(m);
+    geo[s.k]=L.geoJSON(GJ,{style:sty(s.k),onEachFeature:(f,l)=>l.bindTooltip(()=>{const e=ent(s.k,f);return `<b>${esc(f._uc||'UC')}</b>${f._d?' ('+esc(f._d)+')':''}<br>`+(e?`${esc(e.status)}<br>Target ${fmt(e.t)}, Still Leftover ${fmt(e.ms)}`:'No report')},{sticky:true})}).addTo(m);
     L.geoJSON(districtBoundaries,{style:{color:'#111',weight:3,opacity:1,fill:false},interactive:false}).addTo(m);
     m.fitBounds(geo[s.k].getBounds());
     const labels=L.layerGroup(),markers=new Map();districtBoundaries.features.forEach(f=>{const d=norm(pick(f.properties,['district'])),short=pick(f.properties,['shortname']),b=L.geoJSON(f).getBounds();if(d&&short&&b.isValid())markers.set(d,L.marker(b.getCenter(),{interactive:false,icon:L.divIcon({className:'dlab',html:'<span>'+esc(short)+'</span>',iconSize:[0,0]})}))});
